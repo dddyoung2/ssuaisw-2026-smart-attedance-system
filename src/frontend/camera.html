@@ -12,7 +12,11 @@
   <main class="page">
     <div class="top-bar">
       <a href="method.html" id="backLink">← 뒤로</a>
-      <a href="attendance.html" id="attendanceLink">출결 현황 보기</a>
+      <div class="top-actions">
+        <!-- 촬영을 시작한 뒤에 보인다. 이 회차의 출결만 초기화하고, 눌러야 다시 촬영을 시작할 수 있다 -->
+        <button class="btn small outline" type="button" id="resetBtn" hidden>출결 초기화</button>
+        <a href="attendance.html" id="attendanceLink">출결 현황 보기</a>
+      </div>
     </div>
 
     <p class="lecture-info" id="lectureInfo">수업 정보를 불러오는 중…</p>
@@ -50,14 +54,15 @@
       <div class="flash" id="flash"></div>
     </div>
 
-    <!-- 지각 인정 시간: 촬영 시작 후 이 시간이 지나면 한 번 더 촬영한다 -->
+    <!-- 지각 인정 시간: 촬영 시작 사진 = 출석, 그 뒤 이 시간까지 = 지각, 그 이후 = 결석.
+         마감 시각에 한 번 더 촬영한다 -->
     <div class="late-select">
       <label for="lateMin">지각 인정 시간 <span class="hint">촬영 시작 후</span></label>
       <select id="lateMin"></select>
     </div>
 
     <button class="btn full" type="button" id="shootBtn" disabled>촬영 시작</button>
-    <p class="shoot-info" id="shootInfo">촬영을 시작하면 5분마다, 그리고 지각 인정 시간이 지났을 때 자동으로 출석을 확인해요.</p>
+    <p class="shoot-info" id="shootInfo">촬영 시작 때 찍힌 학생은 출석, 이후 지각 인정 시간까지 찍힌 학생은 지각, 끝까지 찍히지 않은 학생은 결석이에요. 5분마다, 그리고 지각 인정 시간이 끝날 때 자동으로 촬영해요.</p>
 
     <!-- 캡처용. 크기는 촬영할 때 카메라의 실제 해상도로 맞춘다 (camera.js) -->
     <canvas id="canvas" hidden></canvas>

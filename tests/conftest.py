@@ -148,6 +148,12 @@ def data(app, db) -> Data:
     return Data(*(l.lecture_id for l in lectures))
 
 
-def present_map(client, lecture_id: int) -> dict[str, bool]:
+def status_map(client, lecture_id: int) -> dict[str, str]:
+    """학번 → 출결 상태(present / late / absent)."""
     body = client.get(f"/lectures/{lecture_id}/attendance").json()
-    return {s["student_id"]: s["present"] for s in body["students"]}
+    return {s["student_id"]: s["status"] for s in body["students"]}
+
+
+def present_map(client, lecture_id: int) -> dict[str, bool]:
+    """학번 → 출석(present) 여부. 지각·결석은 False."""
+    return {sid: st == "present" for sid, st in status_map(client, lecture_id).items()}

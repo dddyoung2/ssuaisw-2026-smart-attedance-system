@@ -10,12 +10,24 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND_DIR, Settings, get_settings
-from .database import Base, make_engine, make_session_factory
+from .database import Base, make_engine, make_session_factory, upgrade_schema
 from .face_engine import create_face_engine
 from .routers import courses, lectures, preview, rooms
 
 logger = logging.getLogger(__name__)
 
+
+class FrontendFiles(StaticFiles):
+    """프론트엔드 정적 파일. 브라우저가 매번 서버에 바뀌었는지 확인하게 한다(no-cache).
+
+    Cache-Control 이 없으면 브라우저가 예전 js/css 를 캐시에서 그대로 써서,
+    HTML 만 새것이고 스크립트는 예전 것인 상태가 된다. 안 바뀌었으면 304 라 부담은 적다.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -26,6 +38,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 데모용: usaint DB 테이블이 없으면 생성(빈 DB). 예시 데이터는 scripts/seed_usaint.py 로 넣는다.
     # 실제 usaint 와 연동할 때는 테이블을 만들지 않고 읽기만 해야 한다.
     Base.metadata.create_all(db_engine)
+    upgrade_schema(db_engine)  # 예전 스키마의 데모 DB 에 지각 기능 컬럼 추가
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -64,7 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # 프론트엔드(src/frontend)를 /app 에서 함께 서빙 (Live Server 없이도 실행 가능)
     if FRONTEND_DIR.is_dir():
-        app.mount("/app", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+        app.mount("/app", FrontendFiles(directory=FRONTEND_DIR, html=True), name="frontend")
 
         @app.get("/", include_in_schema=False)
         def root():
