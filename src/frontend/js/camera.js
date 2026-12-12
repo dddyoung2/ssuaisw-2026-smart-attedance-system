@@ -464,7 +464,6 @@ async function previewLoop() {
     let wait = PREVIEW_GAP_MS;
     try {
       const blob = await previewFrame();
-      const capturedAt = performance.now();   // 측정 모드용: 이 프레임을 캡처한 시각
       if (!blob) throw new Error('프레임 캡처 실패');
       const form = new FormData();
       form.append('photo', blob, 'frame.jpg');
@@ -474,7 +473,6 @@ async function previewLoop() {
         faceBadge.textContent = `탐지된 얼굴 ${r.boxes.length}개`;
         drawBoxes();
       }
-        window.previewTiming?.onBoxes(r, capturedAt);
     } catch (e) {
       if (gen === previewGen && !uploading) {
         clearPreview();
@@ -508,7 +506,6 @@ async function init() {
 }
 
 if (lectureId) {
-if (window.previewTiming) window.previewTiming.photos = () => count;
 
   startCamera();
   init();
