@@ -319,7 +319,7 @@ select {
 /* ===== 5. 출결 현황 ===== */
 .summary {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -347,7 +347,36 @@ td.status, th.status { text-align: center; width: 110px; }
   border-radius: 20px;
 }
 .badge.present { background: var(--main); color: #0F3B42; }
+.badge.late { background: #FDF0D5; color: #8A5A00; }
 .badge.absent { background: #FBE3E3; color: #B54141; }
+.late-line { margin: -6px 0 16px; font-size: 13px; color: var(--ink-sub); }
+.late-line:empty { display: none; }
+
+/* 인식되지 않은 얼굴 (출결 현황 아래쪽) */
+.section-head h2 { margin-bottom: 0; }
+.count-tag {
+  display: inline-block;
+  min-width: 28px;
+  text-align: center;
+  font-size: 13px;
+  background: #FBE3E3;
+  color: #B54141;
+  border-radius: 20px;
+  padding: 2px 8px;
+  vertical-align: 2px;
+}
+.unmatched-hint { margin: -8px 0 16px; word-break: keep-all; }
+.unmatched-list .list-msg { margin-top: 0; }
+.unmatched-shot + .unmatched-shot { margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.shot-time { font-size: 13px; font-weight: 700; color: var(--ink-sub); margin-bottom: 10px; }
+.face-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.face-grid a { display: block; border-radius: 12px; overflow: hidden; border: 2px solid #F3C4C4; }
+.face-grid a:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.face-grid img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #EEF3F4; }
 
 /* ===== 모바일 ===== */
 @media (max-width: 560px) {

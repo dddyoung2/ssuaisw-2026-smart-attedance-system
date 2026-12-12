@@ -15,8 +15,11 @@ EXPECTED = {
     "class": ["course_code", "course_name"],
     "student": ["student_id", "name", "photo_path", "embedding"],
     "enrollment": ["course_code", "student_id"],
-    "lecture": ["lecture_id", "course_code", "room_no", "week", "session_no", "date", "photo_path"],
-    "attendance": ["lecture_id", "student_id", "present"],
+    "lecture": [
+        "lecture_id", "course_code", "room_no", "week", "session_no", "date", "photo_path",
+        "started_at", "late_minutes",
+    ],
+    "attendance": ["lecture_id", "student_id", "status"],
 }
 EXPECTED_PK = {
     "room": ["room_no"],
@@ -73,22 +76,25 @@ def test_column_types(engine):
     assert types[("lecture", "lecture_id")] == "INTEGER"
     assert types[("lecture", "date")] == "DATE"
     assert types[("lecture", "photo_path")].startswith("VARCHAR")
-    assert types[("attendance", "present")] == "BOOLEAN"
+    assert types[("lecture", "started_at")] == "DATETIME"
+    assert types[("lecture", "late_minutes")] == "INTEGER"
+    assert types[("attendance", "status")].startswith("VARCHAR")
     assert types[("room", "room_no")].startswith("VARCHAR")
 
 
-def test_lecture_id_autoincrement_and_present_default_false(session):
+def test_lecture_id_autoincrement_and_status_default_absent(session):
     _base(session)
     lec = Lecture(course_code="C1", room_no="R1", week=1, session_no=1, date=dt.date(2026, 3, 2))
     session.add(lec)
     session.flush()
     assert isinstance(lec.lecture_id, int)
     assert lec.photo_path is None  # 수업 사진 경로는 비워 둘 수 있음
-    # present 를 지정하지 않으면 false (DB 기본값)
+    assert (lec.started_at, lec.late_minutes) == (None, None)  # 촬영 시작 전
+    # status 를 지정하지 않으면 결석 (DB 기본값)
     session.execute(
         text("INSERT INTO attendance (lecture_id, student_id) VALUES (:l, 'A')"), {"l": lec.lecture_id}
     )
-    assert session.scalar(select(Attendance.present)) is False
+    assert session.scalar(select(Attendance.status)) == "absent"
 
 
 def _base(s):
@@ -182,3 +188,31 @@ def test_course_students_shortcut(session):
     _with_lecture(session)
     course = session.get(Course, "C1")
     assert [s.student_id for s in course.students] == ["A", "B"]
+
+
+def test_upgrade_schema_migrates_old_demo_db(tmp_path):
+    """지각 기능 전 스키마(attendance.present)로 만든 DB 를 upgrade_schema 가 바꾼다."""
+    from backend.database import upgrade_schema
+
+    eng = make_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with eng.begin() as c:
+        c.execute(text("CREATE TABLE lecture (lecture_id INTEGER PRIMARY KEY, photo_path VARCHAR(255))"))
+        c.execute(
+            text(
+                "CREATE TABLE attendance (lecture_id INTEGER, student_id VARCHAR(20), "
+                "present BOOLEAN DEFAULT 0 NOT NULL, PRIMARY KEY (lecture_id, student_id))"
+            )
+        )
+        c.execute(text("INSERT INTO lecture (lecture_id) VALUES (1)"))
+        c.execute(text("INSERT INTO attendance VALUES (1, 'A', 1), (1, 'B', 0)"))
+
+    upgrade_schema(eng)
+    upgrade_schema(eng)  # 두 번 불러도 안전
+
+    insp = inspect(eng)
+    assert [c["name"] for c in insp.get_columns("lecture")][-2:] == ["started_at", "late_minutes"]
+    assert [c["name"] for c in insp.get_columns("attendance")] == ["lecture_id", "student_id", "status"]
+    with eng.connect() as c:
+        rows = c.execute(text("SELECT student_id, status FROM attendance ORDER BY student_id")).all()
+    assert [tuple(r) for r in rows] == [("A", "present"), ("B", "absent")]
+    eng.dispose()

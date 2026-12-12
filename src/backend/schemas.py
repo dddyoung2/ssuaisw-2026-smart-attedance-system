@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+# 출결 상태: 출석 / 지각 / 결석
+Status = Literal["present", "late", "absent"]
 
 
 class RoomOut(BaseModel):
@@ -42,21 +46,33 @@ class LectureOut(BaseModel):
     room_no: str
 
 
+class StartIn(BaseModel):
+    # 지각 인정 시간(분): 촬영 시작 후 이 시간까지 인식되면 지각, 그 뒤로는 결석
+    late_minutes: int = Field(10, ge=1, le=60)
+
+
 class StartOut(BaseModel):
     lecture_id: int
     student_count: int  # 수강생 수
     created: int  # 이번에 새로 만든 출석 행 수 (이미 있으면 0)
+    started_at: dt.datetime  # 촬영 시작 시각 = 출결 기준 (서버 로컬 시간)
+    late_until: dt.datetime  # 지각 마감 시각
 
 
 class SummaryOut(BaseModel):
     total: int
-    present: int
-    absent: int
+    present: int  # 출석
+    late: int  # 지각
+    absent: int  # 결석
 
 
 class PhotoResultOut(BaseModel):
     face_count: int  # 사진에서 검출된 얼굴 수
     matched_count: int  # 수강생과 매칭된 얼굴 수 (1:1)
+    unmatched_count: int  # 수강생과 매칭되지 않은 얼굴 수 (크롭을 저장해 출결 현황에 표시)
+    photo_path: str  # 박스 친 수업 사진 경로 (DATA_DIR 기준, lecture.photo_path 에 저장됨)
+    # 이 사진에서 인식된 학생을 기록한 상태. null 이면 지각 마감 이후라 기록하지 않음(결석 유지)
+    status: Literal["present", "late"] | None
     summary: SummaryOut
 
 
@@ -76,10 +92,28 @@ class PreviewOut(BaseModel):
 class AttendanceStudentOut(BaseModel):
     student_id: str
     name: str
-    present: bool
+    status: Status
 
 
 class AttendanceOut(BaseModel):
     lecture: LectureOut
+    started_at: dt.datetime | None  # 촬영 시작 시각 (시작 전에는 null)
+    late_until: dt.datetime | None  # 지각 마감 시각
     summary: SummaryOut
     students: list[AttendanceStudentOut]
+
+
+class UnmatchedFaceOut(BaseModel):
+    url: str  # 크롭 이미지 주소 (API 서버 기준 경로)
+
+
+class UnmatchedShotOut(BaseModel):
+    """사진 한 장에서 나온 미매칭 얼굴들."""
+
+    taken_at: dt.datetime  # 서버가 사진을 처리한 시각 (서버 로컬 시간)
+    faces: list[UnmatchedFaceOut]
+
+
+class UnmatchedOut(BaseModel):
+    count: int  # 전체 미매칭 얼굴 수
+    shots: list[UnmatchedShotOut]  # 최근 사진 먼저

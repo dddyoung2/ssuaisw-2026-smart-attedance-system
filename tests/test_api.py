@@ -6,6 +6,8 @@ from sqlalchemy import inspect, select, update
 
 from backend.models import Attendance, Course, Lecture, Room, Student
 
+import datetime as dt
+
 from .conftest import (
     D0,
     SEEDS,
@@ -14,6 +16,7 @@ from .conftest import (
     classroom,
     face_array,
     present_map,
+    status_map,
     to_jpeg,
     upload,
 )
@@ -98,12 +101,15 @@ def test_rooms(client, data):
 def test_start_creates_false_rows_for_enrolled_only(client, data, db):
     r = client.post(f"/lectures/{data.l1}/start")
     assert r.status_code == 200
-    assert r.json() == {"lecture_id": data.l1, "student_count": 4, "created": 4}
-    rows = db.execute(select(Attendance.student_id, Attendance.present).where(Attendance.lecture_id == data.l1)).all()
-    assert sorted(rows) == [("S1", False), ("S2", False), ("S3", False), ("S6", False)]  # S4·S5 없음
+    body = r.json()
+    assert {k: body[k] for k in ("lecture_id", "student_count", "created")} == {
+        "lecture_id": data.l1, "student_count": 4, "created": 4
+    }
+    rows = db.execute(select(Attendance.student_id, Attendance.status).where(Attendance.lecture_id == data.l1)).all()
+    assert sorted(rows) == [("S1", "absent"), ("S2", "absent"), ("S3", "absent"), ("S6", "absent")]  # S4·S5 없음
 
-    # 다시 호출해도 중복 생성 없음, 이미 true 인 행은 그대로
-    db.execute(update(Attendance).where(Attendance.student_id == "S1").values(present=True))
+    # 다시 호출해도 중복 생성 없음, 이미 출석인 행은 그대로
+    db.execute(update(Attendance).where(Attendance.student_id == "S1").values(status="present"))
     db.commit()
     assert client.post(f"/lectures/{data.l1}/start").json()["created"] == 0
     assert present_map(client, data.l1)["S1"] is True
@@ -112,9 +118,18 @@ def test_start_creates_false_rows_for_enrolled_only(client, data, db):
 # ---------- ③ 사진 → 매칭 → 출석 ----------
 def test_photo_marks_matched_enrolled_students_present(client, data):
     client.post(f"/lectures/{data.l1}/start")
-    r = upload(client, data.l1, classroom(SEEDS["S1"], SEEDS["S2"]))
+    r = upload_start_shot(client, data.l1, classroom(SEEDS["S1"], SEEDS["S2"]))
     assert r.status_code == 200
-    assert r.json() == {"face_count": 2, "matched_count": 2, "summary": {"total": 4, "present": 2, "absent": 2}}
+    body = r.json()
+    assert body["photo_path"].startswith(f"photos/lectures/{data.l1}/")
+    body.pop("photo_path")
+    assert body == {
+        "face_count": 2,
+        "matched_count": 2,
+        "unmatched_count": 0,
+        "status": "present",
+        "summary": {"total": 4, "present": 2, "late": 0, "absent": 2},
+    }
     assert present_map(client, data.l1) == {"S1": True, "S2": True, "S3": False, "S6": False}
 
 
@@ -163,7 +178,7 @@ def test_present_stays_true_across_photos(client, data):
 
 def test_photo_without_start_prepares_rows(client, data):
     r = upload(client, data.l2, classroom(SEEDS["S3"]))
-    assert r.json()["summary"] == {"total": 2, "present": 1, "absent": 1}
+    assert r.json()["summary"] == {"total": 2, "present": 1, "late": 0, "absent": 1}
 
 
 def test_student_without_embedding_is_skipped(client, data):
@@ -172,24 +187,167 @@ def test_student_without_embedding_is_skipped(client, data):
     assert present_map(client, data.l1)["S6"] is False
 
 
-def test_uploaded_photo_is_not_stored(client, data, settings, app):
+def test_only_boxed_photo_and_unmatched_crops_are_stored(client, data, settings, app, db):
     def snapshot():
-        return sorted(p.relative_to(settings.data_dir) for p in settings.data_dir.rglob("*") if p.is_file())
+        return {p.relative_to(settings.data_dir).as_posix() for p in settings.data_dir.rglob("*") if p.is_file()}
 
     before = snapshot()
     db_size = (settings.data_dir / "usaint.db").stat().st_size
+    paths = []
     for _ in range(3):
-        assert upload(client, data.l1, classroom(SEEDS["S1"], STRANGER)).status_code == 200
-    assert snapshot() == before  # 새 파일 없음 (사진 파일 저장 안 함)
+        r = upload(client, data.l1, classroom(SEEDS["S1"], STRANGER))
+        assert r.status_code == 200
+        assert (r.json()["matched_count"], r.json()["unmatched_count"]) == (1, 1)
+        paths.append(r.json()["photo_path"])
 
-    # DB 에도 사진을 담을 테이블·컬럼이 없고, 바뀐 것은 attendance 뿐
+    # 사진마다: 박스 친 사진 1장 + 미매칭 얼굴(STRANGER) 크롭 1장. 원본·다른 파일은 없음
+    added = snapshot() - before - {"usaint.db-journal"}
+    boxed = {p for p in added if "/unmatched/" not in p}
+    crops = {p for p in added if "/unmatched/" in p}
+    assert boxed == set(paths) and len(boxed) == 3
+    assert len(crops) == 3
+    assert all(p.startswith(f"photos/lectures/{data.l1}/") and p.endswith(".jpg") for p in added)
+
+    # lecture.photo_path = 가장 최근 사진, 다른 회차는 그대로
+    db.expire_all()
+    assert db.get(Lecture, data.l1).photo_path == paths[-1]
+    assert db.get(Lecture, data.l2).photo_path is None
+
+    # 박스 사진은 원본과 같은 크기의 JPEG
+    from PIL import Image
+    with Image.open(settings.data_dir / paths[-1]) as im:
+        assert (im.format, im.size) == ("JPEG", (240, 120))
+
+    # DB 에는 경로만: 사진을 담을 테이블·컬럼이 없고, DB 크기도 사진만큼 커지지 않음
     insp = inspect(app.state.db_engine)
     assert sorted(insp.get_table_names()) == ["attendance", "class", "enrollment", "lecture", "room", "student"]
     blob_cols = [
         (t, c["name"]) for t in insp.get_table_names() for c in insp.get_columns(t) if str(c["type"]).upper() == "BLOB"
     ]
     assert blob_cols == [("student", "embedding")]
-    assert (settings.data_dir / "usaint.db").stat().st_size <= db_size + 8192  # 사진 크기만큼 커지지 않음
+    assert (settings.data_dir / "usaint.db").stat().st_size <= db_size + 8192
+
+
+def test_unmatched_faces_listed_and_served(client, data):
+    assert client.get(f"/lectures/{data.l1}/unmatched").json() == {"count": 0, "shots": []}
+
+    upload(client, data.l1, classroom(SEEDS["S1"], STRANGER, SEEDS["S5"]))  # S5 는 비수강생
+    upload(client, data.l1, classroom(SEEDS["S2"]))  # 전부 매칭 → 미매칭 없음
+    upload(client, data.l1, classroom(STRANGER))
+
+    body = client.get(f"/lectures/{data.l1}/unmatched").json()
+    assert body["count"] == 3
+    assert [len(s["faces"]) for s in body["shots"]] == [1, 2]  # 최근 사진 먼저
+    assert body["shots"][0]["taken_at"] > body["shots"][1]["taken_at"]
+
+    url = body["shots"][1]["faces"][0]["url"]
+    assert url.startswith(f"/lectures/{data.l1}/unmatched/") and url.endswith("_01.jpg")
+    img = client.get(url)
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    assert img.content[:2] == b"\xff\xd8"  # JPEG
+
+    # 다른 회차에는 보이지 않음
+    assert client.get(f"/lectures/{data.l2}/unmatched").json()["count"] == 0
+    name = url.rsplit("/", 1)[1]
+    assert client.get(f"/lectures/{data.l2}/unmatched/{name}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "name", ["..%2F..%2Fusaint.db", "x.jpg", "20261125-000000-000000_00.png", "20261125-000000-000000_00.jpg"]
+)
+def test_unmatched_file_rejects_bad_names(client, data, name):
+    upload(client, data.l1, classroom(STRANGER))
+    assert client.get(f"/lectures/{data.l1}/unmatched/{name}").status_code == 404
+
+
+def test_unmatched_unknown_lecture_is_404(client, data):
+    assert client.get("/lectures/9999/unmatched").status_code == 404
+
+
+# ---------- 지각: 촬영 시작 사진 = 출석, 지각 마감까지 = 지각, 그 이후 = 결석 ----------
+def upload_start_shot(client, lecture_id: int, data: bytes):
+    """촬영 시작 버튼을 누르고 바로 찍은 사진 (start_shot=true)."""
+    return client.post(
+        f"/lectures/{lecture_id}/photos",
+        files={"photo": ("class.png", data, "image/png")},
+        data={"start_shot": "true"},
+    )
+
+
+def _shift_start(db, lecture_id: int, **ago):
+    """촬영 시작 시각을 과거로 옮겨 시간이 흐른 것처럼 만든다."""
+    lec = db.get(Lecture, lecture_id)
+    lec.started_at = dt.datetime.now() - dt.timedelta(**ago)
+    db.commit()
+
+
+def test_start_records_late_rule(client, data, db):
+    before = dt.datetime.now()
+    body = client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 15}).json()
+    started = dt.datetime.fromisoformat(body["started_at"])
+    assert before <= started <= dt.datetime.now()
+    assert dt.datetime.fromisoformat(body["late_until"]) - started == dt.timedelta(minutes=15)
+    db.expire_all()  # API 가 바꾼 값을 다시 읽는다
+    lec = db.get(Lecture, data.l1)
+    assert (lec.started_at, lec.late_minutes) == (started, 15)
+
+    att = client.get(f"/lectures/{data.l1}/attendance").json()
+    assert (att["started_at"], att["late_until"]) == (body["started_at"], body["late_until"])
+
+    # 본문 없이 시작하면 기본 10분
+    body = client.post(f"/lectures/{data.l1}/start").json()
+    late = dt.datetime.fromisoformat(body["late_until"]) - dt.datetime.fromisoformat(body["started_at"])
+    assert late == dt.timedelta(minutes=10)
+
+
+@pytest.mark.parametrize("minutes", [0, -1, 61])
+def test_start_rejects_bad_late_minutes(client, data, minutes):
+    assert client.post(f"/lectures/{data.l1}/start", json={"late_minutes": minutes}).status_code == 422
+
+
+def test_start_shot_present_then_late_then_absent(client, data, db):
+    client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 10})
+    # 촬영 시작 사진: S1 출석
+    assert upload_start_shot(client, data.l1, classroom(SEEDS["S1"])).json()["status"] == "present"
+
+    # 5분 뒤 정기 사진: S1 은 출석 그대로, S2 는 지각
+    _shift_start(db, data.l1, minutes=5)
+    r = upload(client, data.l1, classroom(SEEDS["S1"], SEEDS["S2"])).json()
+    assert (r["status"], r["matched_count"]) == ("late", 2)
+    assert r["summary"] == {"total": 4, "present": 1, "late": 1, "absent": 2}
+
+    # 지각 마감 이후 사진: 인식은 되지만 기록하지 않음 → S3 결석
+    _shift_start(db, data.l1, minutes=11)
+    r = upload(client, data.l1, classroom(SEEDS["S2"], SEEDS["S3"])).json()
+    assert (r["status"], r["matched_count"]) == (None, 2)
+    assert status_map(client, data.l1) == {"S1": "present", "S2": "late", "S3": "absent", "S6": "absent"}
+
+
+def test_only_start_shot_counts_as_present(client, data, db):
+    client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 10})
+    # 시작 직후라도 시작 사진이 아니면 지각
+    assert upload(client, data.l1, classroom(SEEDS["S1"])).json()["status"] == "late"
+    # 시작 사진 표시가 있어도 시작 후 1분이 지나 도착하면 지각
+    _shift_start(db, data.l1, minutes=2)
+    assert upload_start_shot(client, data.l1, classroom(SEEDS["S2"])).json()["status"] == "late"
+    assert status_map(client, data.l1)["S2"] == "late"
+
+
+def test_late_deadline_shot_arriving_just_after_deadline_is_late(client, data, db):
+    client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 10})
+    _shift_start(db, data.l1, minutes=10, seconds=10)  # 마감 시각에 찍은 사진이 10초 늦게 도착
+    assert upload(client, data.l1, classroom(SEEDS["S1"])).json()["status"] == "late"
+
+
+def test_restart_keeps_recorded_status(client, data, db):
+    client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 5})
+    upload_start_shot(client, data.l1, classroom(SEEDS["S1"]))
+    upload(client, data.l1, classroom(SEEDS["S2"]))
+    # 촬영을 멈췄다 다시 시작: 기준 시각은 새로, 기록된 출석·지각은 그대로
+    client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 5})
+    assert status_map(client, data.l1) == {"S1": "present", "S2": "late", "S3": "absent", "S6": "absent"}
+    upload_start_shot(client, data.l1, classroom(SEEDS["S2"]))  # 다시 시작한 사진에 찍히면 출석
+    assert status_map(client, data.l1)["S2"] == "present"
 
 
 # ---------- ④ 출결 현황 ----------
@@ -198,14 +356,15 @@ def test_attendance_response(client, data):
     body = client.get(f"/lectures/{data.l1}/attendance").json()
     assert body["lecture"]["course_name"] == "알고리즘(가반)"
     assert body["lecture"]["lecture_id"] == data.l1
-    assert body["summary"] == {"total": 4, "present": 1, "absent": 3}
-    assert body["students"][1] == {"student_id": "S2", "name": "학생S2", "present": True}
-    assert all(set(s) == {"student_id", "name", "present"} for s in body["students"])
+    assert body["summary"] == {"total": 4, "present": 1, "late": 0, "absent": 3}
+    assert body["students"][1] == {"student_id": "S2", "name": "학생S2", "status": "present"}
+    assert all(set(s) == {"student_id", "name", "status"} for s in body["students"])
+    assert (body["started_at"], body["late_until"]) == (None, None)  # 촬영을 시작하지 않은 회차
 
 
 def test_attendance_before_start_is_empty(client, data):
     body = client.get(f"/lectures/{data.l3}/attendance").json()
-    assert body["summary"] == {"total": 0, "present": 0, "absent": 0}
+    assert body["summary"] == {"total": 0, "present": 0, "late": 0, "absent": 0}
     assert body["students"] == []
 
 

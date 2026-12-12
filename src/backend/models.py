@@ -8,9 +8,11 @@ usaint(숭실대 학사 포털) DB 에 이미 있는 학생·과목·강의실·
     class ─1:N────┘                              │
       └──────1:N── enrollment ──N:1──────────────┘
 
-- 테이블 6개, 명세에 있는 컬럼만 둔다(사진 테이블 없음: 업로드 사진은 저장하지 않음).
+- 테이블 6개, 명세에 있는 컬럼만 둔다(사진 테이블 없음: 사진은 파일로, DB 에는 경로만).
 - 증명사진은 파일로 두고 student.photo_path 에 경로만 저장한다.
-- lecture.photo_path 는 박스 친 수업 사진 경로 자리(저장 기능은 추후 작업).
+- lecture.photo_path 는 FD 결과로 박스 친 수업 사진 경로(가장 최근에 처리한 사진).
+- lecture.started_at·late_minutes 는 카메라 화면에서 촬영을 시작한 시각과 지각 인정 시간(분).
+  attendance.status 는 그 기준으로 정한 출결 상태(present 출석 / late 지각 / absent 결석).
 - 임베딩은 float32 numpy 배열을 tobytes() 한 BLOB.
 """
 from __future__ import annotations
@@ -18,13 +20,12 @@ from __future__ import annotations
 import datetime as dt
 
 from sqlalchemy import (
-    Boolean,
     Date,
+    DateTime,
     ForeignKey,
     Integer,
     LargeBinary,
     String,
-    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -93,11 +94,23 @@ class Lecture(Base):
     session_no: Mapped[int] = mapped_column(Integer)  # 그 주의 몇 번째 수업인지
     date: Mapped[dt.date] = mapped_column(Date, index=True)
     # 수업 사진 경로 (FD 모델로 학생 얼굴에 박스를 친 사진, DATA_DIR 기준 상대경로).
-    # 파일은 폴더에, DB에는 경로만. 아직 저장하는 코드는 없어 NULL.
+    # 파일은 photos/lectures/<lecture_id>/ 에, DB에는 가장 최근 사진의 경로만. 사진을 올리기 전에는 NULL.
     photo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # 출결 기준: 카메라 화면에서 '촬영 시작'을 누른 시각(서버 로컬 시간)과 지각 인정 시간(분).
+    # 시작 사진 = 출석, 그 뒤 started_at + late_minutes 까지 = 지각, 그 이후 = 결석(바꾸지 않음).
+    # 촬영을 시작하기 전에는 NULL.
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
+    late_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     course: Mapped[Course] = relationship(back_populates="lectures")
     room: Mapped[Room] = relationship(back_populates="lectures")
+
+
+# attendance.status 값. 뒤로 갈수록 높은 상태이며, 높은 쪽으로만 바뀐다(결석 → 지각 → 출석).
+STATUS_ABSENT = "absent"
+STATUS_LATE = "late"
+STATUS_PRESENT = "present"
+STATUSES = (STATUS_ABSENT, STATUS_LATE, STATUS_PRESENT)
 
 
 class Attendance(Base):
@@ -109,4 +122,6 @@ class Attendance(Base):
     student_id: Mapped[str] = mapped_column(
         ForeignKey("student.student_id", ondelete="CASCADE"), primary_key=True
     )
-    present: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    status: Mapped[str] = mapped_column(
+        String(10), default=STATUS_ABSENT, server_default=STATUS_ABSENT
+    )

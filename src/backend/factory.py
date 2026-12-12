@@ -10,7 +10,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import FRONTEND_DIR, Settings, get_settings
-from .database import Base, make_engine, make_session_factory
+from .database import Base, make_engine, make_session_factory, upgrade_schema
 from .face_engine import create_face_engine
 from .routers import courses, lectures, preview, rooms
 
@@ -26,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # 데모용: usaint DB 테이블이 없으면 생성(빈 DB). 예시 데이터는 scripts/seed_usaint.py 로 넣는다.
     # 실제 usaint 와 연동할 때는 테이블을 만들지 않고 읽기만 해야 한다.
     Base.metadata.create_all(db_engine)
+    upgrade_schema(db_engine)  # 예전 스키마의 데모 DB 에 지각 기능 컬럼 추가
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

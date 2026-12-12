@@ -4,8 +4,10 @@
 // 수업 회차는 앞 화면에서 정해져 URL(?lecture=)로 넘어온다.
 // 강의실: GET /rooms 목록, 기본값은 그 회차의 강의실. 다른 강의실을 골라도 DB 의 회차는 바꾸지 않는다.
 //         (강의실 카메라 연동은 추후 작업. 지금은 이 브라우저의 카메라로 찍는다)
-// 촬영 시작: POST /lectures/{id}/start → 즉시 1장 + 5분마다 POST /lectures/{id}/photos
+// 촬영 시작: POST /lectures/{id}/start {late_minutes} → 서버가 지금을 출결 기준 시각으로 기록
+//          → 즉시 1장(start_shot) + 5분마다 POST /lectures/{id}/photos
 //          + 지각 인정 시간(촬영 시작 후 N분)이 지났을 때 1장 더
+// 출결 판정(서버): 시작 사진에서 인식 = 출석, 지각 마감까지 = 지각, 그 이후 = 결석(기록 안 함)
 // 미리보기: 카메라가 켜져 있는 동안 프레임을 줄여 POST /preview → 탐지된 얼굴 박스를 영상 위에 그린다
 //          (검출만, 출석 기록 없음. 출석 사진을 처리하는 동안은 멈춘다)
 
@@ -155,8 +157,12 @@ function canvasToBlob() {
   return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
 }
 
+// 서버가 이 사진으로 기록한 상태 (PhotoResultOut.status)
+const STATUS_TEXT = { present: '출석으로 기록', late: '지각으로 기록' };
+
 // 한 장 찍어 업로드. 업로드에 성공하면 true.
-async function capture() {
+// startShot: 촬영 시작 버튼을 누르고 바로 찍은 사진 → 인식된 학생은 출석 (그 뒤 사진은 지각)
+async function capture(startShot = false) {
   if (!video.videoWidth) return false;         // 카메라가 아직 준비 안 됨
 
   // 캡처 크기 = 카메라가 실제로 보내는 프레임 크기 (축소하지 않음)
@@ -178,6 +184,7 @@ async function capture() {
   if (!blob) return false;
   const form = new FormData();
   form.append('photo', blob, 'capture.jpg');     // 파일명(확장자) 필수: 서버가 jpg/png 만 허용
+  if (startShot) form.append('start_shot', 'true');
 
   updateInfo('확인 중…');
   // 출석 사진을 처리하는 동안(CPU 약 20초)은 미리보기를 멈춰 서버 CPU 를 출석 판정에 쓴다
@@ -185,11 +192,14 @@ async function capture() {
   previewGen++;
   clearPreview();
   try {
-    // 사진은 서버에서 처리만 하고 저장하지 않는다
+    // 서버가 얼굴에 박스를 친 사진(lecture.photo_path)과 인식되지 않은 얼굴 크롭을 저장한다 (원본은 저장 안 함)
     const data = await api(`/lectures/${lectureId}/photos`, { method: 'POST', form });
     count++;
     const s = data.summary;
-    lastResult = `얼굴 ${data.face_count}명 중 ${data.matched_count}명 인식, 출석 ${s.present}/${s.total}명`;
+    const recorded = data.status ? STATUS_TEXT[data.status] : '지각 마감 이후라 기록 안 함';
+    lastResult = `얼굴 ${data.face_count}명 중 ${data.matched_count}명 인식(${recorded})` +
+      (data.unmatched_count ? ` (미인식 ${data.unmatched_count}명)` : '') +
+      ` · 출석 ${s.present} · 지각 ${s.late} · 결석 ${s.absent}`;
     updateInfo();
     return true;
   } catch (e) {
@@ -215,12 +225,20 @@ async function lateCapture() {
 
 async function startShooting() {
   if (!lecture || starting) return;
+  // 시작 사진이 곧 출석 기준이라, 카메라가 준비되기 전에는 시작하지 않는다
+  if (!video.videoWidth) {
+    shootInfo.textContent = '카메라가 준비되면 촬영을 시작할 수 있어요.';
+    return;
+  }
   starting = true;
   shootBtn.disabled = true;
   shootInfo.textContent = '수강생 출석부를 준비하는 중…';
+  const lateMin = Number(lateSelect.value);
   try {
-    // 수강생 전원의 출석 행 준비 (이미 있으면 그대로, 여러 번 호출해도 안전)
-    const res = await api(`/lectures/${lectureId}/start`, { method: 'POST' });
+    // 지금을 출결 기준 시각으로 기록 + 수강생 전원의 출석 행 준비 (이미 있으면 그대로)
+    const res = await api(`/lectures/${lectureId}/start`, {
+      method: 'POST', json: { late_minutes: lateMin },
+    });
     shootInfo.textContent = `수강생 ${res.student_count}명`;
   } catch (e) {
     shootInfo.textContent = `촬영을 시작할 수 없어요. ${e.message}`;
@@ -230,8 +248,8 @@ async function startShooting() {
     shootBtn.disabled = false;
   }
 
-  // 지각 마감 = 촬영 시작 + 선택한 분 (DB 에 수업 시작 시간이 없어 촬영 시작을 기준으로 한다)
-  const lateMs = Number(lateSelect.value) * 60 * 1000;
+  // 지각 마감 = 촬영 시작 + 선택한 분 (서버도 같은 기준으로 lecture.started_at·late_minutes 에 기록)
+  const lateMs = lateMin * 60 * 1000;
   lateAt = Date.now() + lateMs;
   lateState = '';
   lateTimer = setTimeout(lateCapture, lateMs);
@@ -244,7 +262,8 @@ async function startShooting() {
   lateSelect.disabled = true;
   setPanelOpen(false);
   updateInfo();
-  capture();                                   // 시작하자마자 1장
+  // 시작하자마자 1장 = 출석 사진. 실패하면 이후 사진에서 인식된 학생은 지각이 된다
+  if (!(await capture(true))) updateInfo('시작 사진 실패: 이후 인식되는 학생은 지각으로 기록돼요');
 }
 
 function stopShooting() {

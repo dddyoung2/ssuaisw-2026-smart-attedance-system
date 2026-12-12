@@ -153,7 +153,7 @@ def test_seed_demo_photos_mark_attendance(tmp_path):
         assert up("algorithm_non_enrolled_1001_1002.png")["matched_count"] == 0  # 비수강생
         r = up("algorithm_1003_1004_1005.png")
         assert (r["face_count"], r["matched_count"]) == (3, 3)
-        assert r["summary"] == {"total": 4, "present": 3, "absent": 1}
+        assert r["summary"] == {"total": 4, "present": 3, "late": 0, "absent": 1}
 
 
 def test_compute_embeddings_uses_anchor_embedding(tmp_path):

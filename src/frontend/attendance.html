@@ -21,8 +21,11 @@
       <div class="summary">
         <div><strong id="total">0</strong><span>전체</span></div>
         <div><strong id="presentCnt">0</strong><span>출석</span></div>
+        <div><strong id="lateCnt">0</strong><span>지각</span></div>
         <div><strong id="absentCnt">0</strong><span>결석</span></div>
       </div>
+      <!-- 촬영 시작 시각·지각 마감 (촬영을 시작하기 전에는 비어 있음) -->
+      <p class="sub late-line" id="lateLine"></p>
 
       <div class="table-wrap">
         <table>
@@ -31,6 +34,18 @@
           </thead>
           <tbody id="studentList"></tbody>
         </table>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>인식되지 않은 얼굴 <span class="count-tag" id="unmatchedCnt">0</span></h2>
+      </div>
+      <p class="sub unmatched-hint">
+        수강생 명단과 매칭되지 않은 얼굴이에요. 수강생이 아닌 사람이거나, 인식에 실패한 학생일 수 있어요.
+      </p>
+      <div id="unmatchedList" class="unmatched-list">
+        <p class="list-msg">아직 인식되지 않은 얼굴이 없어요.</p>
       </div>
     </section>
   </main>
