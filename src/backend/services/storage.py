@@ -4,10 +4,12 @@
   - FD 결과로 얼굴에 박스를 친 사진   → photos/lectures/<회차>/<시각>.jpg   (lecture.photo_path 에 경로)
   - 수강생과 매칭되지 않은 얼굴 크롭  → photos/lectures/<회차>/unmatched/<시각>_<번호>.jpg
 를 data_dir 아래에 저장한다. 경로는 모두 data_dir 기준 상대경로다(student.photo_path 와 같은 규칙).
+출결 초기화 때는 그 회차 폴더(photos/lectures/<회차>/)를 통째로 지운다.
 """
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,6 +21,8 @@ from fastapi import HTTPException, UploadFile
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
 from ..config import Settings
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_EXT = {".jpg", ".jpeg", ".png"}
 _CONTENT_TYPE_EXT = {"image/jpeg": ".jpg", "image/jpg": ".jpg", "image/png": ".png"}
@@ -202,6 +206,33 @@ def unmatched_file(settings: Settings, lecture_id: int, filename: str) -> Path |
         return None
     path = unmatched_dir(settings, lecture_id) / filename
     return path if path.is_file() else None
+
+
+def delete_lecture_shots(settings: Settings, lecture_id: int) -> int:
+    """그 회차의 수업 사진(박스)·미매칭 얼굴 크롭을 모두 지운다(폴더째). 다른 회차는 건드리지 않는다.
+
+    지우지 못한 파일(다른 프로그램이 열고 있는 등)은 로그만 남기고 건너뛴다.
+    반환: 지운 파일 수
+    """
+    folder = lecture_photo_dir(settings, lecture_id)
+    if not folder.is_dir():
+        return 0
+    deleted = 0
+    # 하위 폴더(unmatched)부터 지우도록 깊은 경로 먼저
+    for p in sorted(folder.rglob("*"), key=lambda q: len(q.parts), reverse=True):
+        try:
+            if p.is_dir():
+                p.rmdir()
+            else:
+                p.unlink()
+                deleted += 1
+        except OSError as e:
+            logger.warning("회차 %d 사진 파일을 지우지 못했습니다: %s (%s)", lecture_id, p.name, e)
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # 지우지 못한 파일이 남아 있음 (위에서 로그)
+    return deleted
 
 
 def _rel(settings: Settings, path: Path) -> str:

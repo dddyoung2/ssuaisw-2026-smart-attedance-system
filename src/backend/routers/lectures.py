@@ -1,4 +1,4 @@
-"""수업 회차: 정보, 시작, 사진 처리, 출결 현황, 미매칭 얼굴.
+"""수업 회차: 정보, 시작, 사진 처리, 출결 현황, 출결 초기화, 미매칭 얼굴.
 
 회차는 과목 홈(GET /courses/{code}/lectures)에서 먼저 고른다.
 """
@@ -19,6 +19,7 @@ from ..schemas import (
     AttendanceStudentOut,
     LectureOut,
     PhotoResultOut,
+    ResetOut,
     StartIn,
     StartOut,
     SummaryOut,
@@ -42,6 +43,8 @@ def _lecture_out(lec: LectureInfo) -> LectureOut:
         session_no=lec.session_no,
         date=lec.date,
         room_no=lec.room_no,
+        started_at=lec.started_at,
+        late_until=lec.late_until,
     )
 
 
@@ -58,6 +61,7 @@ def get_lecture(lecture: LectureInfo = Depends(get_lecture_or_404)):
     "/{lecture_id}/start",
     response_model=StartOut,
     summary="촬영 시작: 출결 기준 시각·지각 인정 시간 기록 + 수강생 출석 행 준비",
+    responses={409: {"description": "이미 촬영을 시작한 회차 (출결 초기화 후 다시 시작)"}},
 )
 def start_lecture(
     body: StartIn | None = Body(None),
@@ -66,7 +70,12 @@ def start_lecture(
 ):
     now = dt.datetime.now()
     late_minutes = body.late_minutes if body else att.DEFAULT_LATE_MINUTES
-    result = att.start_lecture(db, lecture, late_minutes, now)
+    try:
+        result = att.start_lecture(db, lecture, late_minutes, now)
+    except att.AlreadyStarted:
+        raise HTTPException(
+            409, "이미 촬영을 시작한 회차예요. 출결 초기화를 한 뒤 다시 시작해 주세요."
+        ) from None
     db.commit()
     return StartOut(
         lecture_id=lecture.lecture_id,
@@ -115,10 +124,29 @@ def get_attendance(
     rows, summary = att.attendance_list(db, lecture.lecture_id)
     return AttendanceOut(
         lecture=_lecture_out(lecture),
-        started_at=lecture.started_at,
-        late_until=lecture.late_until,
         summary=_summary_out(summary),
         students=[AttendanceStudentOut(student_id=s, name=n, status=st) for s, n, st in rows],
+    )
+
+
+@router.post(
+    "/{lecture_id}/reset",
+    response_model=ResetOut,
+    summary="출결 초기화: 이 회차만 전원 결석 + 촬영 시작 기록·수업 사진·미매칭 얼굴 삭제",
+)
+def reset_attendance(
+    lecture: LectureInfo = Depends(get_lecture_or_404),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+):
+    count, summary = att.reset_lecture(db, lecture)
+    db.commit()
+    deleted = storage.delete_lecture_shots(settings, lecture.lecture_id)  # DB 를 먼저 확정한 뒤
+    return ResetOut(
+        lecture_id=lecture.lecture_id,
+        reset_count=count,
+        deleted_photos=deleted,
+        summary=_summary_out(summary),
     )
 
 

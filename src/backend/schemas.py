@@ -44,6 +44,8 @@ class LectureOut(BaseModel):
     session_no: int
     date: dt.date
     room_no: str
+    started_at: dt.datetime | None  # 촬영 시작 시각 = 출결 기준 (시작 전·초기화 후에는 null)
+    late_until: dt.datetime | None  # 지각 마감 시각
 
 
 class StartIn(BaseModel):
@@ -64,6 +66,13 @@ class SummaryOut(BaseModel):
     present: int  # 출석
     late: int  # 지각
     absent: int  # 결석
+
+
+class ResetOut(BaseModel):
+    lecture_id: int
+    reset_count: int  # 결석으로 되돌린(출석·지각이던) 학생 수
+    deleted_photos: int  # 지운 사진 파일 수 (박스 친 수업 사진 + 미매칭 얼굴 크롭)
+    summary: SummaryOut
 
 
 class PhotoResultOut(BaseModel):
@@ -96,9 +105,7 @@ class AttendanceStudentOut(BaseModel):
 
 
 class AttendanceOut(BaseModel):
-    lecture: LectureOut
-    started_at: dt.datetime | None  # 촬영 시작 시각 (시작 전에는 null)
-    late_until: dt.datetime | None  # 지각 마감 시각
+    lecture: LectureOut  # 촬영 시작 시각·지각 마감 포함
     summary: SummaryOut
     students: list[AttendanceStudentOut]
 

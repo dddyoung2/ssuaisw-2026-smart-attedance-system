@@ -4,7 +4,7 @@ usaint DB 를 읽고 쓰는 SQL 은 모두 이 파일에만 둔다.
 나중에 실제 usaint(학사 포털)와 연동할 때 이 파일만 바꾸면 된다.
 
 - 읽기: 강의실, 과목(+회차 수), 회차, 수강생(+임베딩), 출석 현황
-- 쓰기: 출석(attendance) 행 준비·출결 상태(status) 기록, 촬영 시작 시각·지각 인정 시간,
+- 쓰기: 출석(attendance) 행 준비·출결 상태(status) 기록·초기화, 촬영 시작 시각·지각 인정 시간,
         수업 사진 경로(lecture.photo_path), 학생 임베딩(사전 추출 스크립트용)
 
 commit 은 호출자(서비스/스크립트)가 한다.
@@ -212,13 +212,34 @@ def mark_status(db: Session, lecture_id: int, student_ids: Iterable[str], status
 def set_lecture_start(
     db: Session, lecture_id: int, started_at: dt.datetime, late_minutes: int
 ) -> None:
-    """촬영 시작 시각과 지각 인정 시간을 기록한다(촬영을 다시 시작하면 새 값으로 바뀐다)."""
+    """촬영 시작 시각과 지각 인정 시간을 기록한다."""
     db.execute(
         update(Lecture)
         .where(Lecture.lecture_id == lecture_id)
         .values(started_at=started_at, late_minutes=late_minutes)
         .execution_options(synchronize_session=False)
     )
+
+
+def reset_attendance(db: Session, lecture_id: int) -> int:
+    """그 회차의 출결을 처음 상태로 되돌린다: 모든 attendance 를 결석으로,
+    촬영 시작 기록과 수업 사진 경로(lecture.photo_path)를 비운다.
+
+    다른 회차는 건드리지 않는다. 반환: 결석으로 되돌린(출석·지각이던) 학생 수
+    """
+    result = db.execute(
+        update(Attendance)
+        .where(Attendance.lecture_id == lecture_id, Attendance.status != STATUS_ABSENT)
+        .values(status=STATUS_ABSENT)
+        .execution_options(synchronize_session=False)
+    )
+    db.execute(
+        update(Lecture)
+        .where(Lecture.lecture_id == lecture_id)
+        .values(started_at=None, late_minutes=None, photo_path=None)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount or 0
 
 
 def set_lecture_photo_path(db: Session, lecture_id: int, photo_path: str | None) -> None:
@@ -255,6 +276,7 @@ __all__ = [
     "ensure_attendance_rows",
     "mark_status",
     "set_lecture_start",
+    "reset_attendance",
     "set_lecture_photo_path",
     "set_student_embedding",
 ]

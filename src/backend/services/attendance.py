@@ -1,10 +1,13 @@
 """출석 처리 흐름.
 
 ① 회차 시작(카메라 화면의 '촬영 시작'): 수강생 전원의 attendance 행을 결석(absent)으로 준비하고
-   촬영 시작 시각(lecture.started_at)과 지각 인정 시간(lecture.late_minutes)을 기록
+   촬영 시작 시각(lecture.started_at)과 지각 인정 시간(lecture.late_minutes)을 기록.
+   한 회차는 한 번만 시작한다. 다시 시작하려면 먼저 출결 초기화(reset_lecture)를 한다.
 ② 사진 처리: 수강생 임베딩 조회 → 얼굴 엔진 → 1:1 매칭 → 출결 상태 기록
              → 박스 친 사진 저장(lecture.photo_path) + 미매칭 얼굴 크롭 저장
 ③ 출결 현황: 학생별 출결 상태 + 요약
+④ 출결 초기화(카메라 화면의 '출결 초기화'): 그 회차만 전원 결석 + 촬영 시작 기록 삭제
+   + 그 회차의 수업 사진·미매칭 얼굴 크롭 파일 삭제
 
 출결 판정 (judge_status, 서버가 사진을 받은 시각 기준)
 - 촬영 시작 버튼을 누르고 바로 찍은 사진(start_shot)  → 출석
@@ -57,6 +60,10 @@ class StartResult:
     late_until: dt.datetime  # 지각 마감 시각
 
 
+class AlreadyStarted(Exception):
+    """이미 촬영을 시작한 회차를 다시 시작하려 할 때. 출결 초기화 후에 다시 시작한다."""
+
+
 @dataclass(frozen=True)
 class PhotoResult:
     face_count: int  # 사진에서 검출된 얼굴 수
@@ -73,8 +80,11 @@ def start_lecture(
     """출결 기준을 정한다: 촬영 시작 시각(now)과 지각 인정 시간을 기록하고,
     수강생 attendance 행이 없으면 결석으로 만든다(있으면 그대로).
 
-    다시 시작하면 기준 시각이 그때로 바뀐다. 이미 기록된 출석·지각은 그대로 둔다.
+    이미 시작한 회차면 AlreadyStarted. 시작 사진(출석 기준)을 다시 찍어 지각생이 출석이 되지 않도록
+    다시 시작하려면 reset_lecture 로 출결을 먼저 초기화해야 한다.
     """
+    if lecture.started_at is not None:
+        raise AlreadyStarted
     student_count, created = usaint.ensure_attendance_rows(db, lecture)
     usaint.set_lecture_start(db, lecture.lecture_id, now, late_minutes)
     return StartResult(
@@ -83,6 +93,16 @@ def start_lecture(
         started_at=now,
         late_until=now + dt.timedelta(minutes=late_minutes),
     )
+
+
+def reset_lecture(db: Session, lecture: LectureInfo) -> tuple[int, Summary]:
+    """그 회차의 출결 초기화(DB): 전원 결석 + 촬영 시작 기록·수업 사진 경로 삭제(다시 촬영 시작 가능).
+
+    사진 파일은 호출자가 commit 한 뒤 storage.delete_lecture_shots 로 지운다
+    (DB 가 실패했는데 사진만 사라지는 일이 없게). 반환: (결석으로 되돌린 학생 수, 요약)
+    """
+    count = usaint.reset_attendance(db, lecture.lecture_id)
+    return count, summarize(db, lecture.lecture_id)
 
 
 def judge_status(lecture: LectureInfo, now: dt.datetime, start_shot: bool) -> str | None:

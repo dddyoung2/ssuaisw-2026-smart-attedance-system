@@ -17,6 +17,18 @@ from .routers import courses, lectures, preview, rooms
 logger = logging.getLogger(__name__)
 
 
+class FrontendFiles(StaticFiles):
+    """프론트엔드 정적 파일. 브라우저가 매번 서버에 바뀌었는지 확인하게 한다(no-cache).
+
+    Cache-Control 이 없으면 브라우저가 예전 js/css 를 캐시에서 그대로 써서,
+    HTML 만 새것이고 스크립트는 예전 것인 상태가 된다. 안 바뀌었으면 304 라 부담은 적다.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -65,7 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # 프론트엔드(src/frontend)를 /app 에서 함께 서빙 (Live Server 없이도 실행 가능)
     if FRONTEND_DIR.is_dir():
-        app.mount("/app", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+        app.mount("/app", FrontendFiles(directory=FRONTEND_DIR, html=True), name="frontend")
 
         @app.get("/", include_in_schema=False)
         def root():

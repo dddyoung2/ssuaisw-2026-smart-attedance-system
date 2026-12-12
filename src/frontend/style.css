@@ -35,6 +35,8 @@ body {
 }
 
 .top-bar a { color: var(--ink-sub); text-decoration: none; font-size: 15px; }
+.top-actions { display: flex; align-items: center; gap: 14px; }
+.btn[hidden] { display: none; }   /* .btn 의 display 가 hidden 속성을 덮지 않게 */
 .top-bar a:hover { color: var(--main-dark); }
 
 h1 { font-size: 24px; font-weight: 700; }

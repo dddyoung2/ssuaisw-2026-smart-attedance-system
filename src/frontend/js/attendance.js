@@ -29,9 +29,9 @@ function hhmm(iso) {
   return (String(iso).split('T')[1] || '').slice(0, 5);
 }
 
-function setLateLine(data) {
-  lateLine.textContent = data.started_at
-    ? `촬영 시작 ${hhmm(data.started_at)} · 지각 마감 ${hhmm(data.late_until)} ` +
+function setLateLine(lecture) {
+  lateLine.textContent = lecture.started_at
+    ? `촬영 시작 ${hhmm(lecture.started_at)} · 지각 마감 ${hhmm(lecture.late_until)} ` +
       '(시작 사진에서 인식 = 출석, 마감까지 = 지각, 그 뒤로는 결석)'
     : '';
 }
@@ -45,7 +45,7 @@ function render(data) {
   lectureInfo.textContent = lectureLine(data.lecture);
   lectureInfo.classList.remove('error');
   setSummary(data.summary);
-  setLateLine(data);
+  setLateLine(data.lecture);
 
   if (!data.students.length) {
     showMessage('아직 출석부가 없어요. 카메라 화면에서 촬영을 시작하면 수강생 명단이 만들어져요.');
