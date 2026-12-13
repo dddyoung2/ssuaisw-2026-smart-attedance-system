@@ -549,10 +549,19 @@ def test_camera_reset_button(client):
     assert page.index('id="resetBtn"') < page.index('id="attendanceLink"')
     js = client.get("/app/js/camera.js").text
     assert "/reset`" in js
-    # 이미 시작한 회차는 [촬영 이어하기]: /start 없이 타이머만 다시 건다
-    assert "'촬영 이어하기'" in js and "else if (started) resumeShooting();" in js
-    resume = js[js.index("async function resumeShooting"):js.index("function stopShooting")]
-    assert "/start" not in resume and "capture(true)" not in resume
+    # 촬영 이어하기 없음: 이미 시작한 회차는 출결 초기화 전까지 [촬영 시작]을 누를 수 없다
+    assert "이어하기" not in js and "resumeShooting" not in js
+    assert "!lecture || started || starting || resetting" in js
+    # 촬영 중지는 확인 창을 거친다
+    assert "if (timer) confirmStop();" in js
+    stop = js[js.index("function confirmStop"):]
+    assert "confirm(" in stop[:stop.index("\n}")]
+
+
+def test_attendance_link_opens_new_tab(client):
+    """출결 현황 보기는 새 탭으로 열어 카메라 페이지의 촬영이 끊기지 않는다."""
+    page = client.get("/app/camera.html").text
+    assert 'id="attendanceLink" target="_blank" rel="noopener"' in page
 
 
 def test_frontend_no_removed_api_calls(client):

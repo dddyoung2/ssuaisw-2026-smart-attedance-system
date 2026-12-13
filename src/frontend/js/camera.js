@@ -11,10 +11,10 @@
 // 출결 초기화: 촬영을 시작하면 나타나는 버튼 → POST /lectures/{id}/reset
 //          (이 회차만 전원 결석 + 수업 사진·인식되지 않은 얼굴 사진 삭제).
 //          한 회차는 한 번만 촬영을 시작할 수 있어, 처음부터 다시 시작하려면 초기화를 먼저 해야 한다
-//          (서버도 409 로 막는다). 촬영 중지는 언제든 가능.
-// 촬영 이어하기: 이미 시작한 회차(촬영 중지 뒤, 출결 현황에 다녀온 뒤, 새로고침 뒤)는 [촬영 시작] 대신
-//          [촬영 이어하기]. /start 를 다시 부르지 않고(시작 사진 없음) 서버의 촬영 시작 시각·지각 마감으로
-//          타이머만 다시 건다 → 이어서 찍힌 학생은 지각, 지각 마감 이후면 기록 안 됨.
+//          (서버도 409 로 막는다). 이미 시작한 회차(촬영 중지 뒤, 새로고침 뒤)는 [출결 초기화]를 누르기
+//          전까지 [촬영 시작]을 누를 수 없다.
+// 촬영 중지: 확인 창을 거쳐 멈춘다.
+// 출결 현황 보기: 새 탭으로 열어 이 페이지의 촬영이 끊기지 않는다.
 // 미리보기: 카메라가 켜져 있는 동안 프레임을 줄여 POST /preview → 탐지된 얼굴 박스를 영상 위에 그린다
 //          (검출만, 출석 기록 없음. 출석 사진을 처리하는 동안은 멈춘다)
 
@@ -83,12 +83,12 @@ let previewResult = null; // 마지막 미리보기 결과 {width, height, boxes
 
 /* ---------- 버튼 상태 ---------- */
 // 촬영 버튼: 촬영 중 → '촬영 중지'(항상 누를 수 있음)
-//           이미 시작한 회차 → '촬영 이어하기',  시작 전·초기화 후 → '촬영 시작'
+//           그 밖에는 '촬영 시작'. 이미 시작한 회차는 출결 초기화를 해야 누를 수 있다
 // 출결 초기화: 촬영을 시작한 뒤에만 보이고, 사진을 확인하는 중에는 누를 수 없다
 function updateButtons() {
-  shootBtn.textContent = timer ? '촬영 중지' : started ? '촬영 이어하기' : '촬영 시작';
+  shootBtn.textContent = timer ? '촬영 중지' : '촬영 시작';
   shootBtn.classList.toggle('stop', !!timer);
-  shootBtn.disabled = timer ? false : !lecture || starting || resetting;
+  shootBtn.disabled = timer ? false : !lecture || started || starting || resetting;
   resetBtn.hidden = !started;
   resetBtn.disabled = uploading || resetting || starting;
 }
@@ -254,7 +254,7 @@ async function lateCapture() {
   if (timer) updateInfo();
 }
 
-// 정기 촬영·지각 마감 촬영 타이머를 걸고 촬영 중 화면으로 바꾼다 (시작·이어하기 공용)
+// 정기 촬영·지각 마감 촬영 타이머를 걸고 촬영 중 화면으로 바꾼다
 // lateUntilMs: 지각 마감 시각(ms). 이미 지났으면 마감 촬영은 하지 않는다.
 function beginTimers(lateUntilMs) {
   lateAt = lateUntilMs;
@@ -303,11 +303,10 @@ async function startShooting() {
     shootInfo.textContent = `수강생 ${res.student_count}명`;
     lecture = { ...lecture, started_at: res.started_at, late_until: res.late_until };
   } catch (e) {
-    // 409: 다른 탭 등에서 이미 시작한 회차 → 이어하기·초기화로 안내
+    // 409: 다른 탭 등에서 이미 시작한 회차 → 초기화로 안내
     if (e.message.includes('출결 초기화')) {
       await refreshLecture();
-      shootInfo.textContent = '이미 촬영을 시작한 수업이에요. [촬영 이어하기]로 이어서 찍거나, ' +
-        '처음부터 하려면 [출결 초기화]를 눌러 주세요.';
+      shootInfo.textContent = '이미 촬영을 시작한 수업이에요. 다시 촬영하려면 [출결 초기화]를 눌러 주세요.';
     } else {
       shootInfo.textContent = `촬영을 시작할 수 없어요. ${e.message}`;
     }
@@ -324,29 +323,6 @@ async function startShooting() {
   if (!(await capture(true))) updateInfo('시작 사진 실패: 이후 인식되는 학생은 지각으로 기록돼요');
 }
 
-// 이미 시작한 회차의 촬영을 이어서 한다. 시작 사진(출석)은 다시 찍지 않는다.
-async function resumeShooting() {
-  if (!lecture || starting || !started) return;
-  if (!video.videoWidth) {
-    shootInfo.textContent = '카메라가 준비되면 촬영을 이어갈 수 있어요.';
-    return;
-  }
-  starting = true;
-  updateButtons();
-  try {
-    await refreshLecture();   // 다른 탭에서 초기화했을 수도 있으니 서버 상태를 다시 확인
-  } finally {
-    starting = false;
-    updateButtons();
-  }
-  if (!started) {
-    shootInfo.textContent = '출결이 초기화된 수업이에요. [촬영 시작]을 눌러 주세요.';
-    return;
-  }
-  beginTimers(serverTimeMs(lecture.late_until));
-  capture();   // 이어하자마자 1장 (지각 마감 전이면 지각, 지난 뒤면 기록 안 됨)
-}
-
 function stopShooting() {
   clearInterval(timer);
   clearTimeout(lateTimer);
@@ -358,7 +334,17 @@ function stopShooting() {
   showLectureLate();
   updateButtons();
   shootInfo.textContent = `촬영을 멈췄어요. 총 ${count}장으로 출석을 확인했어요. ` +
-    '[촬영 이어하기]로 이어서 찍거나, 처음부터 하려면 [출결 초기화]를 눌러 주세요.';
+    '다시 촬영하려면 [출결 초기화]를 눌러 주세요.';
+}
+
+// [촬영 중지]: 확인 창을 거쳐 멈춘다
+function confirmStop() {
+  const ok = confirm(
+    '촬영을 중지할까요?\n' +
+    '중지하면 [출결 초기화]를 하기 전까지 촬영을 다시 시작할 수 없어요. ' +
+    '지금까지 기록된 출결은 그대로 남아요.'
+  );
+  if (ok && timer) stopShooting();
 }
 
 // GET /lectures/{id} 로 촬영 시작 여부·지각 마감을 다시 읽는다
@@ -410,8 +396,7 @@ async function resetAttendance() {
 resetBtn.addEventListener('click', resetAttendance);
 
 shootBtn.addEventListener('click', () => {
-  if (timer) stopShooting();
-  else if (started) resumeShooting();
+  if (timer) confirmStop();
   else startShooting();
 });
 
@@ -508,19 +493,20 @@ async function init() {
 
   lecture = await showLectureInfo(lectureId, lectureInfo);
   await loadRooms();
-  // 이미 촬영을 시작한 회차(출결 현황에 다녀옴·새로고침 등) → 이어하기 또는 초기화
+  // 이미 촬영을 시작한 회차(새로고침 등) → 초기화해야 다시 촬영할 수 있다
   started = !!(lecture && lecture.started_at);
   showLectureLate();
   if (started) {
     const late = serverTimeMs(lecture.late_until);
     shootInfo.textContent = '이미 촬영을 시작한 수업이에요' +
       (late > Date.now() ? ` (지각 마감 ${clockText(late)})` : ' (지각 마감 지남)') +
-      '. [촬영 이어하기]로 이어서 찍거나, 처음부터 하려면 [출결 초기화]를 눌러 주세요.';
+      '. 다시 촬영하려면 [출결 초기화]를 눌러 주세요.';
   }
   updateButtons();
 }
 
 if (lectureId) {
+
   startCamera();
   init();
   previewLoop();
