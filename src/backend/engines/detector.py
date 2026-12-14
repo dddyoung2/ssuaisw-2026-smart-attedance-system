@@ -21,6 +21,8 @@ class RetinaFaceDetector:
         sd = {k.split("module.", 1)[-1]: v for k, v in sd.get("state_dict", sd).items()}
         net.load_state_dict(sd, strict=True)
         self.net = net.eval()
+        # 판정 지점(PriorBox)은 사진 크기만으로 정해지므로 크기별로 한 번만 만들어 다시 쓴다.
+        self._priors = {}
 
     @torch.inference_mode()
     def detect(self, photo_rgb):
@@ -34,7 +36,11 @@ class RetinaFaceDetector:
         x = torch.from_numpy(np.ascontiguousarray(x.transpose(2, 0, 1))).unsqueeze(0)
 
         loc, conf, landm = self.net(x)
-        priors = PriorBox(cfg_re50, image_size=(h, w)).forward()
+        priors = self._priors.get((h, w))
+        if priors is None:
+            if len(self._priors) >= 8:   # 여러 크기가 섞여 들어와도 메모리가 계속 늘지 않게
+                self._priors.clear()
+            priors = self._priors[(h, w)] = PriorBox(cfg_re50, image_size=(h, w)).forward()
         var = cfg_re50["variance"]
         boxes = (decode(loc.squeeze(0), priors, var) * torch.tensor([w, h] * 2)).numpy()
         landms = (decode_landm(landm.squeeze(0), priors, var) * torch.tensor([w, h] * 5)).numpy()
