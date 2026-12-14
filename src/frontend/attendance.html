@@ -37,17 +37,42 @@
       </div>
     </section>
 
-    <section>
-      <div class="section-head">
-        <h2>인식되지 않은 얼굴 <span class="count-tag" id="unmatchedCnt">0</span></h2>
+    <!-- 얼굴에 박스를 친 수업 사진 (초록 = 수강생, 빨강 = 미등록). 기본으로 펼쳐 둔다 -->
+    <details class="fold" id="shotFold" open>
+      <summary>
+        <h2>수업 사진 <span class="count-tag info" id="shotCnt">0</span></h2>
+      </summary>
+      <p class="sub fold-hint">
+        얼굴에 박스를 친 단체 사진이에요(찍은 순서대로). 초록 박스는 인식된 수강생(학번), 빨간 박스는 인식되지 않은 얼굴이에요.
+        사진을 누르면 크게 볼 수 있어요.
+      </p>
+      <div id="shotList" class="shot-list">
+        <p class="list-msg">아직 찍은 사진이 없어요.</p>
       </div>
-      <p class="sub unmatched-hint">
-        수강생 명단과 매칭되지 않은 얼굴이에요. 수강생이 아닌 사람이거나, 인식에 실패한 학생일 수 있어요.
+    </details>
+
+    <!-- 미등록 인원: 촬영 시작 사진 한 장에서만 모은다. 기본으로 접어 둔다 -->
+    <details class="fold" id="unmatchedFold">
+      <summary>
+        <!-- 개수 대신 있음/없음만 표시 (불러오기 전에는 숨김) -->
+        <h2>인식되지 않은 얼굴 <span class="count-tag" id="unmatchedCnt"></span></h2>
+      </summary>
+      <p class="sub fold-hint">
+        촬영 시작 사진에서 수강생 명단과 매칭되지 않은 얼굴이에요. 수강생이 아닌 사람이거나, 인식에 실패한 학생일 수 있어요.
       </p>
       <div id="unmatchedList" class="unmatched-list">
         <p class="list-msg">아직 인식되지 않은 얼굴이 없어요.</p>
       </div>
-    </section>
+    </details>
   </main>
+
+  <!-- 수업 사진 크게 보기. Esc·닫기 버튼·바깥 영역을 누르면 닫힌다 -->
+  <dialog class="viewer" id="shotViewer" aria-labelledby="viewerCap">
+    <div class="viewer-head">
+      <p class="viewer-cap" id="viewerCap"></p>
+      <button class="viewer-close" type="button" id="viewerClose" aria-label="닫기">✕</button>
+    </div>
+    <img id="viewerImg" alt="">
+  </dialog>
 </body>
 </html>

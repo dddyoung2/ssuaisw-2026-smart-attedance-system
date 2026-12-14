@@ -79,7 +79,7 @@ Python 3.10 이상이 필요합니다. Python 3.11(numpy 1.26.4)과 Python 3.14(
 | 2. 과목 홈 = 회차 목록 | `course.html` | `GET /courses/{code}`, `GET /courses/{code}/lectures` | [출결 확인] → `method.html?lecture=<id>` |
 | 3. 출결 방식 선택 | `method.html` | `GET /lectures/{id}` | [전자 출결] → [카메라] → `camera.html?lecture=<id>` |
 | 4. 카메라 | `camera.html` | `GET /lectures/{id}`, `GET /rooms`, 카메라가 켜져 있는 동안 `POST /preview`(얼굴 박스 미리보기), 촬영 시작 시 `POST /lectures/{id}/start` → 즉시 1장 + **5분마다** + **지각 인정 시간이 지났을 때** 1장 `POST /lectures/{id}/photos`, [출결 초기화] `POST /lectures/{id}/reset` | [출결 현황 보기] → `attendance.html?lecture=<id>` (새 탭) |
-| 5. 출결 현황 | `attendance.html` | `GET /lectures/{id}/attendance` (10초마다) | – |
+| 5. 출결 현황 | `attendance.html` | `GET /lectures/{id}/attendance`, `GET /lectures/{id}/shots`, `GET /lectures/{id}/unmatched` (10초마다) | – |
 
 - 선택한 회차는 URL 쿼리로 넘기고 localStorage에도 저장합니다. URL에 `lecture`가 없으면 마지막으로 고른 회차를 쓰고, 그것도 없으면 과목 목록으로 돌아갑니다.
 - "← 뒤로"는 바로 이전 단계로 갑니다(출결 현황 → 카메라 → 출결 방식 선택 → 그 회차의 과목 홈 → 과목 목록).
@@ -98,7 +98,7 @@ Python 3.10 이상이 필요합니다. Python 3.11(numpy 1.26.4)과 Python 3.14(
 |---|---|---|
 | 회차 시작 | `POST /lectures/{id}/start` | 지금을 출결 기준 시각(`lecture.started_at`)으로, 받은 지각 인정 시간을 `lecture.late_minutes`로 기록. 그 과목 수강생 전원의 ATTENDANCE 행이 없으면 `status='absent'`로 생성. 이미 시작한 회차면 409 |
 | 출결 초기화 | `POST /lectures/{id}/reset` | 그 회차의 ATTENDANCE 를 모두 `absent`로, `lecture.started_at`·`late_minutes`·`photo_path`를 NULL로 바꾸고(commit), 그 회차의 사진 폴더 `photos/lectures/<id>/`를 삭제 (다른 회차는 그대로) |
-| 사진 처리 | `POST /lectures/{id}/photos` | ENROLLMENT⋈STUDENT JOIN 한 번으로 **수강생 임베딩만** 조회 → 얼굴 엔진(검출 → 정렬·크롭 → 임베딩) → **1:1 매칭** → 매칭된 학생을 사진을 받은 시각에 따라 출석·지각으로 기록 → 박스 친 사진 저장 + `lecture.photo_path` 기록, 미매칭 얼굴 크롭 저장 (원본은 저장하지 않음) |
+| 사진 처리 | `POST /lectures/{id}/photos` | ENROLLMENT⋈STUDENT JOIN 한 번으로 **수강생 임베딩만** 조회 → 얼굴 엔진(검출 → 정렬·크롭 → 임베딩) → **1:1 매칭** → 매칭된 학생을 사진을 받은 시각에 따라 출석·지각으로 기록 → 박스 친 사진 저장 + `lecture.photo_path` 기록, **촬영 시작 사진이면** 미매칭 얼굴 크롭 저장 (원본은 저장하지 않음) |
 | 출결 현황 | `GET /lectures/{id}/attendance` | ATTENDANCE⋈STUDENT → 학번, 이름, 출석 여부, 요약 |
 
 **1:1 매칭**: 모든 (얼굴, 수강생) 쌍의 코사인 유사도를 구하고, 유사도가 높은 쌍부터 "둘 다 아직 배정되지 않았으면" 배정합니다(greedy). 한 사진 안에서 얼굴 하나는 수강생 한 명에게만, 수강생 한 명은 얼굴 하나에만 배정됩니다. 유사도가 `THRESHOLD`(기본 0.109)보다 커야 인정합니다.
@@ -138,7 +138,9 @@ class ─1:N────┘                              │
 
 - 증명사진은 파일로 두고 `student.photo_path`(DATA_DIR 기준 상대경로)만 저장합니다.
 - `lecture.photo_path`는 FD 모델로 학생 얼굴에 박스를 친 수업 사진의 경로(DATA_DIR 기준 상대경로)입니다. 사진을 올릴 때마다 `photos/lectures/<lecture_id>/<시각>.jpg`로 저장하고, 컬럼에는 **가장 최근 사진**의 경로를 넣습니다(매칭된 얼굴은 초록 박스 + 학번, 매칭되지 않은 얼굴은 빨간 박스). 사진을 올리기 전에는 NULL입니다.
-- 수강생과 매칭되지 않은 얼굴은 `photos/lectures/<lecture_id>/unmatched/<시각>_<번호>.jpg`로 크롭해 저장하고, 출결 현황 화면 아래쪽에 사진별로 보여 줍니다(DB 테이블은 추가하지 않음).
+- 출결 현황 화면 아래쪽에 접고 펼 수 있는 구역이 두 개 있습니다(DB 테이블은 추가하지 않음).
+  - **수업 사진**(기본 펼침, 위): 사진마다 저장한 박스 친 단체 사진 `photos/lectures/<lecture_id>/<시각>.jpg`를 **찍은 순서대로 왼쪽 → 오른쪽** 썸네일로 보여 줍니다. 사진마다 촬영 시각과 **촬영 시작 후 몇 분**인지 표시하고, 누르면 크게 볼 수 있습니다(Esc·닫기·바깥 영역으로 닫기). 파일 이름의 시각은 서버가 사진을 받은 시각입니다. 초록 박스 = 인식된 수강생(학번), 빨간 박스 = 인식되지 않은 얼굴.
+  - **인식되지 않은 얼굴**(기본 접힘, 아래): 미등록 인원은 **촬영 시작 사진 한 장**(출석으로 인정된 시작 사진)에서만 모읍니다. 매칭되지 않은 얼굴을 `photos/lectures/<lecture_id>/unmatched/<시각>_<번호>.jpg`로 크롭해 보여 줍니다. 그 뒤 사진에서는 크롭을 저장하지 않고 응답의 `unmatched_count`(개수)만 알려 줍니다.
 - `embedding`은 "증명사진에서 미리 추출해 넣어 둔 값"(float32 배열 → bytes)입니다. NULL인 학생은 매칭에서 제외됩니다.
 - `Course.students`는 enrollment를 거쳐 수강생 목록을 바로 가져오는 조회용 relationship입니다.
 - SQLite에서 FK가 동작하도록 연결할 때마다 `PRAGMA foreign_keys=ON`을 실행합니다.
@@ -155,7 +157,9 @@ class ─1:N────┘                              │
 | POST | `/lectures/{lecture_id}/reset` | 출결 초기화 → `{lecture_id, reset_count, deleted_photos, summary:{total, present, late, absent}}` (`reset_count`: 결석으로 되돌린 학생 수, `deleted_photos`: 지운 사진 파일 수) |
 | POST | `/lectures/{lecture_id}/photos` | multipart `photo` (jpg/jpeg/png), `start_shot`(촬영 시작 사진이면 true) → `{face_count, matched_count, unmatched_count, photo_path, status, summary:{total, present, late, absent}}` (`status`: 이 사진으로 기록한 상태 `present`/`late`, 지각 마감 이후면 `null`) |
 | GET | `/lectures/{lecture_id}/attendance` | `{lecture:{…, started_at, late_until}, summary:{…}, students:[{student_id, name, status}]}` |
-| GET | `/lectures/{lecture_id}/unmatched` | `{count, shots:[{taken_at, faces:[{url}]}]}` (최근 사진 먼저) |
+| GET | `/lectures/{lecture_id}/shots` | 박스 친 수업 사진 목록 `{count, shots:[{taken_at, url}]}` (찍은 순서, 오래된 사진 먼저) |
+| GET | `/lectures/{lecture_id}/shots/{filename}` | 박스 친 수업 사진 이미지 (JPEG) |
+| GET | `/lectures/{lecture_id}/unmatched` | 촬영 시작 사진의 미매칭 얼굴 `{count, shots:[{taken_at, faces:[{url}]}]}` (최근 사진 먼저) |
 | GET | `/lectures/{lecture_id}/unmatched/{filename}` | 미매칭 얼굴 크롭 이미지 (JPEG) |
 | GET | `/rooms` | `[{room_no, camera}]` (화면은 `room_no`만 사용) |
 | POST | `/preview` | multipart `photo` (jpg/jpeg/png) → `{width, height, boxes:[{x, y, w, h}]}`. 검출만(인식·출석 기록 없음, 사진 저장 안 함). 긴 변 960px 초과면 줄여서 검출하고 좌표는 보낸 이미지 기준으로 돌려줌 |
@@ -213,8 +217,8 @@ src/frontend/
 - **DB에 없어 표시하지 않는 항목**: 학기, 교수명(과목 카드), 수업 시간, 건물 이름(회차 목록), LMS의 동영상·화상강의·과제·퀴즈·토론·공지 수. 화면에는 DB에 있는 값(과목명·코드, 회차 수, 주차-차수, 날짜, 강의실 번호)만 보여 줍니다.
 - **카메라 연동 전**: `room.camera`(카메라 연결 정보)는 아직 쓰지 않고, 브라우저가 연결된 카메라로 촬영합니다. 카메라 화면에서 고른 강의실은 표시용입니다.
 - **사진 저장**: 업로드 원본은 저장하지 않고, 박스 친 사진과 미매칭 얼굴 크롭만 `DATA_DIR/photos/lectures/`에 남깁니다. 얼굴이 담긴 개인정보이므로 **보관 기간·자동 삭제는 아직 정하지 않았습니다**(5분마다 찍으므로 회차마다 사진이 쌓임). `lecture.photo_path`에는 최근 사진 하나만 기록됩니다.
-- **미매칭 얼굴 중복**: 같은 사람이 여러 사진에서 매칭되지 않으면 사진마다 따로 표시됩니다. 앞 사진에서 미매칭이었다가 뒤 사진에서 매칭된 학생도 앞 사진의 크롭은 남습니다.
-- **인증 없음**: 미매칭 얼굴 이미지 API도 인증 없이 열려 있습니다. 운영 전 인증이 필요합니다.
+- **미등록 인원은 시작 사진 기준**: 촬영 시작 사진에 없던 사람(늦게 들어온 비수강생 등)은 인식되지 않은 얼굴 목록에 나오지 않습니다. 수업 사진의 빨간 박스로만 확인할 수 있습니다. 시작 사진에서 미매칭이었다가 뒤 사진에서 지각으로 인식된 학생도 크롭은 남습니다.
+- **인증 없음**: 수업 사진·미매칭 얼굴 이미지 API도 인증 없이 열려 있습니다. 운영 전 인증이 필요합니다.
 - **시작 사진이 출석 기준**: 촬영 시작 때 찍은 사진에서 인식되지 않은 학생(얼굴이 가려졌거나 인식 실패)은 뒤 사진에서 인식돼도 지각이 됩니다. 시작 사진 업로드가 실패하면 그 회차는 출석 없이 지각부터 기록됩니다.
 - **수동 수정 없음**: 교수가 출석을 직접 고치는 API는 없습니다. 인식되지 않은 학생은 결석으로 남습니다.
 - **수강 명단 기준**: 수강생만 비교하므로, 등록되지 않은 사람이나 다른 분반 학생은 매칭되지 않습니다(의도한 동작).
