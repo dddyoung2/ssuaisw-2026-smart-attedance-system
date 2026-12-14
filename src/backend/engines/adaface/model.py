@@ -28,16 +28,19 @@ def read_weights(filename):
 class AdaFaceRecognizer:
     """112x112 RGB uint8 faces -> L2-normalized 512D embeddings."""
 
-    def __init__(self,weights=None,device='cpu',cpu_threads=4):
+    def __init__(self,weights=None,device='cpu',cpu_threads=None):
         self.weights = Path(weights) if weights else WEIGHT_PATH
         if not self.weights.is_file():
             raise FileNotFoundError(f'Place the release asset at {self.weights}, or pass weights=PATH')
         self.device = torch.device(device)
         if self.device.type=='cuda' and not torch.cuda.is_available():
             raise RuntimeError('CUDA was requested but is unavailable; select a working device or explicitly use cpu')
-        if cpu_threads<1:
-            raise ValueError('cpu_threads must be positive')
-        torch.set_num_threads(cpu_threads)
+        # cpu_threads=None 이면 PyTorch 기본값(실제 코어 수)을 그대로 쓴다.
+        # 예전에는 4로 고정했는데, 이 값은 프로세스 전체에 적용돼 검출(RetinaFace)까지 느려졌다.
+        if cpu_threads is not None:
+            if cpu_threads<1:
+                raise ValueError('cpu_threads must be positive')
+            torch.set_num_threads(cpu_threads)
         self.model = build_model('ir_101')
         self.model.load_state_dict(read_weights(self.weights),strict=True)
         self.model.to(self.device).eval().requires_grad_(False)

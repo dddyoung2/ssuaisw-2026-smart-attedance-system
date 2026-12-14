@@ -5,10 +5,20 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from backend.face_engine import DummyDetector, FaceEmbedder, FaceEngine, available_engines, create_face_engine
+from fastapi.testclient import TestClient
+
+from backend.face_engine import (
+    DummyDetector,
+    DummyEmbedder,
+    FaceEmbedder,
+    FaceEngine,
+    available_engines,
+    create_face_engine,
+)
+from backend.factory import create_app
 from backend.services.recognition import Gallery, build_gallery, match_one_to_one, to_blob
 
-from .conftest import face_array
+from .conftest import face_array, make_settings
 
 
 # ---------- 더미 엔진 ----------
@@ -53,6 +63,36 @@ def test_retinaface_engine_registered_without_loading_model(monkeypatch):
     assert eng.detector is None  # 실제 검출기는 fd_pipeline.get_detector() 가 처음 쓸 때 불러온다
     assert isinstance(eng.embedder, embedder.AdaFaceEmbedder) and eng.dim == 512
     assert embedder._recognizer is None  # AdaFace 도 처음 임베딩할 때 불러온다(가중치 없어도 서버는 켜짐)
+
+
+def test_warmup_runs_detector_and_embedder_once():
+    """warmup: 1920×1080 빈 사진 검출 1번 + 112 얼굴 임베딩 1번."""
+    calls = {"detect": [], "embed": 0}
+
+    class SpyDetector(DummyDetector):
+        def detect(self, photo):
+            calls["detect"].append(photo.shape)
+            return super().detect(photo)
+
+    class SpyEmbedder(DummyEmbedder):
+        def embed(self, face_image):
+            calls["embed"] += 1
+            return super().embed(face_image)
+
+    FaceEngine("spy", SpyDetector(), SpyEmbedder()).warmup()
+    assert calls == {"detect": [(1080, 1920, 3)], "embed": 1}
+
+
+def test_server_starts_even_if_warmup_fails(tmp_path, monkeypatch):
+    """가중치가 없는 등 미리 불러오기가 실패해도 서버는 켜진다."""
+    app = create_app(make_settings(tmp_path))
+
+    def boom():
+        raise RuntimeError("가중치 없음")
+
+    monkeypatch.setattr(app.state.face_engine, "warmup", boom)
+    with TestClient(app) as c:
+        assert c.get("/health").status_code == 200
 
 
 def test_engine_rejects_bad_embedder_output():

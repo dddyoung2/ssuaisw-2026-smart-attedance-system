@@ -112,7 +112,7 @@ register_engine("retinaface", _make_retinaface)
 
 - 전처리는 FR 쪽 실사용 코드(FR_draft `fr_draft/attendance.py`의 `model_input`, `anchor_views`)와 같습니다. FR이 임계값 0.109를 정할 때 쓴 전처리와 맞추기 위함입니다.
 - 크롭은 ArcFace 5점 정렬이 아니라 CelebA-HQ 방식(머리카락까지 들어가는 넉넉한 크롭, FR 요청)을 그대로 112로 맞춥니다.
-- CPU에서 얼굴 1개당 약 0.1초, 가중치 첫 로드는 수 초 걸립니다. 학생 1명 등록은 뷰 수(최대 10개)만큼 임베딩합니다. 로더가 PyTorch CPU 스레드를 4개로 정합니다.
+- CPU에서 얼굴 1개당 약 0.1초, 가중치 첫 로드는 수 초 걸립니다. 학생 1명 등록은 뷰 수(최대 10개)만큼 임베딩합니다. PyTorch CPU 스레드 수는 고정하지 않고 기본값(실제 코어 수)을 씁니다. 가중치는 서버가 켜진 뒤 백그라운드에서 미리 불러옵니다(`factory.py`의 warmup).
 
 ### 다른 인식 모델로 바꿀 때
 
@@ -164,7 +164,7 @@ python -m pytest tests/test_face_engine.py tests/test_align.py tests/test_detect
 
 | 테스트 | 확인하는 것 |
 |---|---|
-| `test_face_engine.py` | 엔진 등록·선택(서버 시작 때 모델을 불러오지 않는지), 임베딩 검사, 더미 엔진, 1:1 매칭 |
+| `test_face_engine.py` | 엔진 등록·선택(엔진을 만들 때 모델을 불러오지 않는지), 임베딩 검사, 더미 엔진, 1:1 매칭 |
 | `test_align.py` | 정렬 결과의 크기·방향·배율 |
 | `test_detector.py` | 검출·인계 출력 규격. 실제 RetinaFace 테스트는 가중치와 `engines/retinaface/test/input-img/` 사진이 있을 때만 실행 |
 | `test_embedder.py` | Bicubic 112 변환, 여러 크기 뷰 규칙·평균, 얼굴 묶음 임베딩, 임베더 연결 규격. 실제 AdaFace 테스트는 가중치가 있을 때만 실행 |

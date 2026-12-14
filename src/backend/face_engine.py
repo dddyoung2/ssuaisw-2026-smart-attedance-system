@@ -120,6 +120,13 @@ class FaceEngine:
         boxes, images = self._detect_and_align(photo)
         return list(zip(boxes, self.embed_many(images)))
 
+    def warmup(self) -> None:
+        """검출·인식 모델을 미리 불러오고 더미 입력으로 한 번씩 돌려 둔다(서버 시작 시 백그라운드에서 호출).
+        1920×1080 빈 사진으로 검출하고, 빈 112 얼굴 1장을 임베딩한다.
+        첫 출석 사진·첫 미리보기가 모델 불러오기를 기다리지 않게 하기 위함이다."""
+        self._detect_and_align(np.zeros((1080, 1920, 3), np.uint8))
+        self.embed_many([np.zeros((112, 112, 3), np.uint8)])
+
     def detect_and_embed_anchor(self, photo: np.ndarray) -> list[tuple[BBox, np.ndarray]]:
         """학생 증명사진 → [(검출 박스, 등록용 임베딩), ...]. 얼굴 개수 확인은 호출자가 한다."""
         boxes, images = self._detect_and_align(photo)
@@ -214,7 +221,8 @@ register_engine("dummy", lambda: FaceEngine("dummy", DummyDetector(), DummyEmbed
 
 # 검출: RetinaFace (engines/detector.py). detector=None 이라 fd_pipeline.get_detector() 로 한 번만 로드.
 # 인식: AdaFace (engines/embedder.py). 가중치는 처음 임베딩할 때 embedder.get_recognizer() 로 한 번만 로드.
-# 두 가중치 모두 README "가중치 다운로드" 참고. 서버 시작 시에는 모델을 불러오지 않는다.
+# 두 가중치 모두 README "가중치 다운로드" 참고. 엔진을 만들 때는 모델을 불러오지 않고,
+# 서버가 켜진 뒤 백그라운드에서 warmup() 으로 미리 불러온다(factory.py).
 def _make_retinaface() -> FaceEngine:
     from .engines.embedder import AdaFaceEmbedder
 

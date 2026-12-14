@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -30,6 +31,14 @@ class FrontendFiles(StaticFiles):
         return response
 
 
+def _warmup(face_engine) -> None:
+    try:
+        face_engine.warmup()
+        logger.info("얼굴 엔진 미리 불러오기 완료: %s", face_engine.name)
+    except Exception:  # noqa: BLE001 - 실패해도 첫 요청 때 다시 불러오므로 서버는 계속 동작
+        logger.warning("얼굴 엔진 미리 불러오기 실패 (첫 요청 때 다시 불러옴)", exc_info=True)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     settings.ensure_dirs()
@@ -42,6 +51,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # 모델 미리 불러오기: 서버는 바로 켜지고, 뒤에서 검출·인식 모델을 한 번씩 돌려 둔다.
+        # 그 사이 들어온 요청은 모델 로드 잠금을 기다렸다가 처리된다. 가중치가 없어도 서버는 켜진다.
+        threading.Thread(target=_warmup, args=(_app.state.face_engine,), name="face-engine-warmup",
+                         daemon=True).start()
         yield
         db_engine.dispose()
 
