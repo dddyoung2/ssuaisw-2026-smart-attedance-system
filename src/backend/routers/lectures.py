@@ -1,4 +1,4 @@
-"""수업 회차: 정보, 시작, 사진 처리, 출결 현황, 출결 초기화, 미매칭 얼굴.
+"""수업 회차: 정보, 시작, 사진 처리, 출결 현황, 출결 초기화, 박스 친 수업 사진, 미매칭 얼굴.
 
 회차는 과목 홈(GET /courses/{code}/lectures)에서 먼저 고른다.
 """
@@ -18,6 +18,8 @@ from ..schemas import (
     AttendanceOut,
     AttendanceStudentOut,
     LectureOut,
+    LectureShotOut,
+    LectureShotsOut,
     PhotoResultOut,
     ResetOut,
     StartIn,
@@ -147,6 +149,46 @@ def reset_attendance(
         reset_count=count,
         deleted_photos=deleted,
         summary=_summary_out(summary),
+    )
+
+
+@router.get(
+    "/{lecture_id}/shots",
+    response_model=LectureShotsOut,
+    summary="얼굴에 박스를 친 수업 사진 목록 (촬영 순, 오래된 사진 먼저)",
+)
+def list_lecture_shots(
+    lecture: LectureInfo = Depends(get_lecture_or_404),
+    settings: Settings = Depends(get_settings_dep),
+):
+    shots = storage.list_shots(settings, lecture.lecture_id)
+    return LectureShotsOut(
+        count=len(shots),
+        shots=[
+            LectureShotOut(
+                taken_at=s.taken_at, url=f"/lectures/{lecture.lecture_id}/shots/{s.filename}"
+            )
+            for s in shots
+        ],
+    )
+
+
+@router.get(
+    "/{lecture_id}/shots/{filename}",
+    response_class=FileResponse,
+    summary="박스 친 수업 사진 이미지",
+)
+def get_lecture_shot(
+    filename: str,
+    lecture: LectureInfo = Depends(get_lecture_or_404),
+    settings: Settings = Depends(get_settings_dep),
+):
+    path = storage.shot_file(settings, lecture.lecture_id, filename)
+    if path is None:
+        raise HTTPException(404, "수업 사진을 찾을 수 없습니다.")
+    # 파일 이름에 촬영 시각이 들어 있어 내용이 바뀌지 않는다 → 캐시해도 안전
+    return FileResponse(
+        path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"}
     )
 
 

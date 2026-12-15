@@ -354,8 +354,100 @@ td.status, th.status { text-align: center; width: 110px; }
 .late-line { margin: -6px 0 16px; font-size: 13px; color: var(--ink-sub); }
 .late-line:empty { display: none; }
 
-/* 인식되지 않은 얼굴 (출결 현황 아래쪽) */
+/* 접고 펼 수 있는 구역 (수업 사진 · 인식되지 않은 얼굴) */
 .section-head h2 { margin-bottom: 0; }
+.fold { border-top: 1px solid var(--line); padding: 20px 0 4px; margin-top: 28px; }
+.fold > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary h2 { margin-bottom: 0; }
+.fold > summary::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-right: 2px solid var(--ink-sub);
+  border-bottom: 2px solid var(--ink-sub);
+  transform: rotate(45deg);           /* 접힘: 아래 화살표 */
+  transition: transform .15s;
+}
+.fold[open] > summary::after { transform: rotate(-135deg); }   /* 펼침: 위 화살표 */
+.fold > summary:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; border-radius: 6px; }
+.fold:not([open]) > summary { margin-bottom: 12px; }
+.fold-hint { margin: -6px 0 16px; word-break: keep-all; }
+
+/* 수업 사진 (박스) */
+.count-tag.info { background: var(--main-soft); color: var(--main-dark); }
+.count-tag.none { background: #EEF1F2; color: var(--ink-sub); }   /* 인식되지 않은 얼굴: 없음 */
+.count-tag:empty { display: none; }
+.shot-list .list-msg { margin-top: 0; }
+/* 찍은 순서대로 왼쪽 → 오른쪽, 줄이 차면 다음 줄 */
+.shot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 14px;
+}
+.shot .shot-time { margin: 6px 0 0; font-size: 12px; display: flex; align-items: center; gap: 2px 6px; flex-wrap: wrap; }
+.shot-elapsed { flex-basis: 100%; padding-left: 26px; color: var(--main-dark); }   /* 두 번째 줄: 시작 후 N분 */
+.shot-no {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--main-soft);
+  color: var(--main-dark);
+  font-size: 11px;
+}
+.shot-thumb {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #EEF3F4;
+  cursor: zoom-in;
+}
+.shot-thumb:hover { border-color: var(--main-dark); }
+.shot-thumb:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.shot-thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+
+/* 수업 사진 크게 보기 */
+.viewer {
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  background: #fff;
+  width: min(1200px, 94vw);
+  max-height: 94vh;
+  overflow: hidden;
+}
+.viewer::backdrop { background: rgba(15, 25, 28, .72); }
+.viewer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 18px; }
+.viewer-cap { font-size: 14px; font-weight: 700; color: var(--ink); }
+.viewer-close {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: var(--main-soft);
+  color: var(--ink);
+  font-size: 16px;
+  cursor: pointer;
+}
+.viewer-close:hover { background: var(--line); }
+.viewer img { display: block; width: 100%; max-height: calc(94vh - 56px); object-fit: contain; background: #111; }
+
+/* 인식되지 않은 얼굴 */
 .count-tag {
   display: inline-block;
   min-width: 28px;
@@ -367,7 +459,6 @@ td.status, th.status { text-align: center; width: 110px; }
   padding: 2px 8px;
   vertical-align: 2px;
 }
-.unmatched-hint { margin: -8px 0 16px; word-break: keep-all; }
 .unmatched-list .list-msg { margin-top: 0; }
 .unmatched-shot + .unmatched-shot { margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--line); }
 .shot-time { font-size: 13px; font-weight: 700; color: var(--ink-sub); margin-bottom: 10px; }

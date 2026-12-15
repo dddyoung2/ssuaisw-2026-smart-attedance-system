@@ -199,18 +199,19 @@ def test_only_boxed_photo_and_unmatched_crops_are_stored(client, data, settings,
     before = snapshot()
     db_size = (settings.data_dir / "usaint.db").stat().st_size
     paths = []
-    for _ in range(3):
-        r = upload(client, data.l1, classroom(SEEDS["S1"], STRANGER))
+    for i in range(3):
+        photo = classroom(SEEDS["S1"], STRANGER)
+        r = upload_start_shot(client, data.l1, photo) if i == 0 else upload(client, data.l1, photo)
         assert r.status_code == 200
         assert (r.json()["matched_count"], r.json()["unmatched_count"]) == (1, 1)
         paths.append(r.json()["photo_path"])
 
-    # 사진마다: 박스 친 사진 1장 + 미매칭 얼굴(STRANGER) 크롭 1장. 원본·다른 파일은 없음
+    # 사진마다 박스 친 사진 1장. 미매칭 얼굴(STRANGER) 크롭은 촬영 시작 사진에서만 1장. 원본·다른 파일은 없음
     added = snapshot() - before - {"usaint.db-journal"}
     boxed = {p for p in added if "/unmatched/" not in p}
     crops = {p for p in added if "/unmatched/" in p}
     assert boxed == set(paths) and len(boxed) == 3
-    assert len(crops) == 3
+    assert len(crops) == 1
     assert all(p.startswith(f"photos/lectures/{data.l1}/") and p.endswith(".jpg") for p in added)
 
     # lecture.photo_path = 가장 최근 사진, 다른 회차는 그대로
@@ -236,16 +237,16 @@ def test_only_boxed_photo_and_unmatched_crops_are_stored(client, data, settings,
 def test_unmatched_faces_listed_and_served(client, data):
     assert client.get(f"/lectures/{data.l1}/unmatched").json() == {"count": 0, "shots": []}
 
-    upload(client, data.l1, classroom(SEEDS["S1"], STRANGER, SEEDS["S5"]))  # S5 는 비수강생
-    upload(client, data.l1, classroom(SEEDS["S2"]))  # 전부 매칭 → 미매칭 없음
-    upload(client, data.l1, classroom(STRANGER))
+    client.post(f"/lectures/{data.l1}/start")
+    upload_start_shot(client, data.l1, classroom(SEEDS["S1"], STRANGER, SEEDS["S5"]))  # S5 는 비수강생
+    # 시작 사진 뒤의 사진은 미매칭 얼굴이 있어도 크롭을 저장하지 않는다 (개수만 응답)
+    assert upload(client, data.l1, classroom(STRANGER)).json()["unmatched_count"] == 1
 
     body = client.get(f"/lectures/{data.l1}/unmatched").json()
-    assert body["count"] == 3
-    assert [len(s["faces"]) for s in body["shots"]] == [1, 2]  # 최근 사진 먼저
-    assert body["shots"][0]["taken_at"] > body["shots"][1]["taken_at"]
+    assert body["count"] == 2
+    assert [len(s["faces"]) for s in body["shots"]] == [2]  # 시작 사진 한 장
 
-    url = body["shots"][1]["faces"][0]["url"]
+    url = body["shots"][0]["faces"][0]["url"]
     assert url.startswith(f"/lectures/{data.l1}/unmatched/") and url.endswith("_01.jpg")
     img = client.get(url)
     assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
@@ -267,6 +268,47 @@ def test_unmatched_file_rejects_bad_names(client, data, name):
 
 def test_unmatched_unknown_lecture_is_404(client, data):
     assert client.get("/lectures/9999/unmatched").status_code == 404
+
+
+def test_unmatched_crops_only_from_accepted_start_shot(client, data, db):
+    """미등록 인원 크롭은 출석으로 인정된 촬영 시작 사진에서만. 1분이 지나 도착한 시작 사진(지각 처리)은 제외."""
+    client.post(f"/lectures/{data.l1}/start")
+    _shift_start(db, data.l1, minutes=2)
+    r = upload_start_shot(client, data.l1, classroom(STRANGER)).json()
+    assert (r["status"], r["unmatched_count"]) == ("late", 1)
+    assert client.get(f"/lectures/{data.l1}/unmatched").json()["count"] == 0
+
+
+def test_lecture_shots_listed_and_served(client, data):
+    assert client.get(f"/lectures/{data.l1}/shots").json() == {"count": 0, "shots": []}
+    first = upload_start_shot(client, data.l1, classroom(SEEDS["S1"], STRANGER)).json()["photo_path"]
+    second = upload(client, data.l1, classroom(SEEDS["S2"])).json()["photo_path"]
+
+    body = client.get(f"/lectures/{data.l1}/shots").json()
+    assert body["count"] == 2
+    # 찍은 순서대로(오래된 사진 먼저), 크롭(unmatched/)은 목록에 없음
+    names = [s["url"].rsplit("/", 1)[1] for s in body["shots"]]
+    assert names == [first.rsplit("/", 1)[1], second.rsplit("/", 1)[1]]
+    assert body["shots"][0]["taken_at"] < body["shots"][1]["taken_at"]
+
+    url = body["shots"][0]["url"]
+    assert url.startswith(f"/lectures/{data.l1}/shots/")
+    img = client.get(url)
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    assert img.content[:2] == b"\xff\xd8"  # JPEG
+
+    # 다른 회차에는 보이지 않음
+    assert client.get(f"/lectures/{data.l2}/shots").json()["count"] == 0
+    assert client.get(f"/lectures/{data.l2}/shots/{names[0]}").status_code == 404
+    assert client.get("/lectures/9999/shots").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "name", ["..%2F..%2Fusaint.db", "x.jpg", "20261125-000000-000000.png", "20261125-000000-000000.jpg"]
+)
+def test_lecture_shot_rejects_bad_names(client, data, name):
+    upload(client, data.l1, classroom(STRANGER))
+    assert client.get(f"/lectures/{data.l1}/shots/{name}").status_code == 404
 
 
 # ---------- 지각: 촬영 시작 사진 = 출석, 지각 마감까지 = 지각, 그 이후 = 결석 ----------
@@ -362,19 +404,23 @@ def test_restart_requires_reset(client, data, db):
 def test_reset_deletes_only_that_lectures_photos(client, data, db, settings):
     client.post(f"/lectures/{data.l1}/start", json={"late_minutes": 5})
     upload_start_shot(client, data.l1, classroom(SEEDS["S1"], STRANGER))  # 박스 사진 1 + 미매칭 크롭 1
-    upload(client, data.l1, classroom(STRANGER))  # 박스 사진 1 + 미매칭 크롭 1
+    upload(client, data.l1, classroom(STRANGER))  # 박스 사진 1 (시작 사진이 아니라 크롭 없음)
     upload(client, data.l2, classroom(STRANGER))  # 다른 회차
     l1_dir = settings.data_dir / "photos" / "lectures" / str(data.l1)
     l2_dir = settings.data_dir / "photos" / "lectures" / str(data.l2)
     l2_files = sorted(p for p in l2_dir.rglob("*") if p.is_file())
-    assert client.get(f"/lectures/{data.l1}/unmatched").json()["count"] == 2
+    assert client.get(f"/lectures/{data.l1}/unmatched").json()["count"] == 1
+    assert client.get(f"/lectures/{data.l1}/shots").json()["count"] == 2
+    shot_url = client.get(f"/lectures/{data.l1}/shots").json()["shots"][-1]["url"]
     crop_url = client.get(f"/lectures/{data.l1}/unmatched").json()["shots"][0]["faces"][0]["url"]
 
     r = client.post(f"/lectures/{data.l1}/reset").json()
-    assert r["deleted_photos"] == 4
+    assert r["deleted_photos"] == 3
     assert not l1_dir.exists()  # 회차 폴더째 삭제
     assert client.get(f"/lectures/{data.l1}/unmatched").json() == {"count": 0, "shots": []}
+    assert client.get(f"/lectures/{data.l1}/shots").json() == {"count": 0, "shots": []}
     assert client.get(crop_url).status_code == 404
+    assert client.get(shot_url).status_code == 404
     db.expire_all()
     assert db.get(Lecture, data.l1).photo_path is None
     # 다른 회차의 사진은 그대로
@@ -562,6 +608,21 @@ def test_attendance_link_opens_new_tab(client):
     """출결 현황 보기는 새 탭으로 열어 카메라 페이지의 촬영이 끊기지 않는다."""
     page = client.get("/app/camera.html").text
     assert 'id="attendanceLink" target="_blank" rel="noopener"' in page
+
+
+def test_attendance_page_photo_folds(client):
+    """출결 현황: 수업 사진(기본 펼침)이 인식되지 않은 얼굴(기본 접힘)보다 위."""
+    page = client.get("/app/attendance.html").text
+    assert '<details class="fold" id="shotFold" open>' in page
+    assert '<details class="fold" id="unmatchedFold">' in page
+    assert page.index('id="studentList"') < page.index('id="shotFold"') < page.index('id="unmatchedFold"')
+    js = client.get("/app/js/attendance.js").text
+    assert "/shots`" in js and "/unmatched`" in js
+    # 인식되지 않은 얼굴은 개수 대신 있음/없음으로 표시
+    assert "data.count ? '있음' : '없음'" in js
+    # 수업 사진: 썸네일 → 누르면 크게 보기, 촬영 시작 후 몇 분인지 표시
+    assert '<dialog class="viewer" id="shotViewer"' in page
+    assert "viewer.showModal()" in js and "시작 후 ${Math.floor(ms / 60000)}분" in js
 
 
 def test_frontend_no_removed_api_calls(client):

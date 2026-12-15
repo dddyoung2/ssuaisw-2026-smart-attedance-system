@@ -1,8 +1,8 @@
 """업로드 검증, 이미지 디코딩, 수업 사진·미매칭 얼굴 저장.
 
-업로드된 원본 사진은 그대로 저장하지 않는다. 대신 사진마다
-  - FD 결과로 얼굴에 박스를 친 사진   → photos/lectures/<회차>/<시각>.jpg   (lecture.photo_path 에 경로)
-  - 수강생과 매칭되지 않은 얼굴 크롭  → photos/lectures/<회차>/unmatched/<시각>_<번호>.jpg
+업로드된 원본 사진은 그대로 저장하지 않는다. 대신
+  - 사진마다: FD 결과로 얼굴에 박스를 친 사진 → photos/lectures/<회차>/<시각>.jpg   (lecture.photo_path 에 경로)
+  - 촬영 시작 사진만: 수강생과 매칭되지 않은 얼굴 크롭 → photos/lectures/<회차>/unmatched/<시각>_<번호>.jpg
 를 data_dir 아래에 저장한다. 경로는 모두 data_dir 기준 상대경로다(student.photo_path 와 같은 규칙).
 출결 초기화 때는 그 회차 폴더(photos/lectures/<회차>/)를 통째로 지운다.
 """
@@ -82,6 +82,7 @@ UNMATCHED_DIRNAME = "unmatched"
 
 _STAMP_FMT = "%Y%m%d-%H%M%S-%f"  # 파일 이름 = 촬영(처리) 시각, 정렬하면 시간 순
 _UNMATCHED_RE = re.compile(r"([0-9]{8}-[0-9]{6}-[0-9]{6})_([0-9]{2,})\.jpg")  # fullmatch 로 검사
+_SHOT_RE = re.compile(r"([0-9]{8}-[0-9]{6}-[0-9]{6})\.jpg")  # 박스 친 수업 사진. fullmatch 로 검사
 
 MATCHED_COLOR = (46, 204, 113)  # 초록: 수강생과 매칭된 얼굴
 UNMATCHED_COLOR = (231, 76, 60)  # 빨강: 매칭되지 않은 얼굴
@@ -98,6 +99,12 @@ class SavedShot:
 
 @dataclass(frozen=True)
 class UnmatchedFace:
+    filename: str
+    taken_at: dt.datetime
+
+
+@dataclass(frozen=True)
+class LectureShot:
     filename: str
     taken_at: dt.datetime
 
@@ -159,11 +166,12 @@ def save_lecture_shot(
     matched: Sequence[bool],
     labels: Sequence[str | None] = (),
     now: dt.datetime | None = None,
+    save_unmatched: bool = True,
 ) -> SavedShot:
     """사진 한 장의 처리 결과를 파일로 저장한다.
 
     - 박스 친 전체 사진 1장
-    - matched 가 False 인 얼굴마다 크롭 1장
+    - save_unmatched 이면 matched 가 False 인 얼굴마다 크롭 1장
     """
     stamp = (now or dt.datetime.now()).strftime(_STAMP_FMT)
     shot_dir = lecture_photo_dir(settings, lecture_id)
@@ -175,7 +183,7 @@ def save_lecture_shot(
 
     unmatched_paths: list[str] = []
     for i, (box, ok) in enumerate(zip(boxes, matched)):
-        if ok:
+        if ok or not save_unmatched:
             continue
         crop_dir.mkdir(parents=True, exist_ok=True)
         crop_file = crop_dir / f"{stamp}_{i:02d}.jpg"
@@ -205,6 +213,28 @@ def unmatched_file(settings: Settings, lecture_id: int, filename: str) -> Path |
     if not _UNMATCHED_RE.fullmatch(filename):
         return None
     path = unmatched_dir(settings, lecture_id) / filename
+    return path if path.is_file() else None
+
+
+def list_shots(settings: Settings, lecture_id: int) -> list[LectureShot]:
+    """그 회차의 박스 친 수업 사진 목록. 촬영 순(오래된 사진 먼저)."""
+    folder = lecture_photo_dir(settings, lecture_id)
+    if not folder.is_dir():
+        return []
+    shots = [
+        LectureShot(p.name, dt.datetime.strptime(m.group(1), _STAMP_FMT))
+        for p in folder.iterdir()
+        if (m := _SHOT_RE.fullmatch(p.name)) and p.is_file()
+    ]
+    shots.sort(key=lambda s: s.filename)
+    return shots
+
+
+def shot_file(settings: Settings, lecture_id: int, filename: str) -> Path | None:
+    """박스 친 수업 사진 파일 경로. 이름 형식이 맞지 않거나 파일이 없으면 None (경로 조작 방지)."""
+    if not _SHOT_RE.fullmatch(filename):
+        return None
+    path = lecture_photo_dir(settings, lecture_id) / filename
     return path if path.is_file() else None
 
 

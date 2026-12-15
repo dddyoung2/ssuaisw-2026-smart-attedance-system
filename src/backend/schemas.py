@@ -78,7 +78,7 @@ class ResetOut(BaseModel):
 class PhotoResultOut(BaseModel):
     face_count: int  # 사진에서 검출된 얼굴 수
     matched_count: int  # 수강생과 매칭된 얼굴 수 (1:1)
-    unmatched_count: int  # 수강생과 매칭되지 않은 얼굴 수 (크롭을 저장해 출결 현황에 표시)
+    unmatched_count: int  # 수강생과 매칭되지 않은 얼굴 수 (촬영 시작 사진만 크롭을 저장해 출결 현황에 표시)
     photo_path: str  # 박스 친 수업 사진 경로 (DATA_DIR 기준, lecture.photo_path 에 저장됨)
     # 이 사진에서 인식된 학생을 기록한 상태. null 이면 지각 마감 이후라 기록하지 않음(결석 유지)
     status: Literal["present", "late"] | None
@@ -124,3 +124,13 @@ class UnmatchedShotOut(BaseModel):
 class UnmatchedOut(BaseModel):
     count: int  # 전체 미매칭 얼굴 수
     shots: list[UnmatchedShotOut]  # 최근 사진 먼저
+
+
+class LectureShotOut(BaseModel):
+    taken_at: dt.datetime  # 서버가 사진을 받은 시각 (서버 로컬 시간)
+    url: str  # 박스 친 수업 사진 주소 (API 서버 기준 경로)
+
+
+class LectureShotsOut(BaseModel):
+    count: int
+    shots: list[LectureShotOut]  # 촬영 순 (오래된 사진 먼저)

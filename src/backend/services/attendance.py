@@ -4,7 +4,7 @@
    촬영 시작 시각(lecture.started_at)과 지각 인정 시간(lecture.late_minutes)을 기록.
    한 회차는 한 번만 시작한다. 다시 시작하려면 먼저 출결 초기화(reset_lecture)를 한다.
 ② 사진 처리: 수강생 임베딩 조회 → 얼굴 엔진 → 1:1 매칭 → 출결 상태 기록
-             → 박스 친 사진 저장(lecture.photo_path) + 미매칭 얼굴 크롭 저장
+             → 박스 친 사진 저장(lecture.photo_path) + 미매칭 얼굴 크롭 저장(촬영 시작 사진만)
 ③ 출결 현황: 학생별 출결 상태 + 요약
 ④ 출결 초기화(카메라 화면의 '출결 초기화'): 그 회차만 전원 결석 + 촬영 시작 기록 삭제
    + 그 회차의 수업 사진·미매칭 얼굴 크롭 파일 삭제
@@ -68,7 +68,7 @@ class AlreadyStarted(Exception):
 class PhotoResult:
     face_count: int  # 사진에서 검출된 얼굴 수
     matched_count: int  # 수강생과 매칭된 얼굴 수
-    unmatched_count: int  # 수강생과 매칭되지 않은 얼굴 수 (크롭 저장)
+    unmatched_count: int  # 수강생과 매칭되지 않은 얼굴 수 (크롭은 촬영 시작 사진에서만 저장)
     photo_path: str  # 박스 친 수업 사진 (data_dir 기준 상대경로, lecture.photo_path)
     status: str | None  # 이 사진으로 기록한 상태: present | late | None(지각 마감 이후라 기록 안 함)
     summary: Summary
@@ -152,7 +152,8 @@ def process_photo(
         else 0
     )
 
-    # FD 결과로 박스 친 사진 + 미매칭 얼굴 크롭을 저장하고, 사진 경로를 lecture.photo_path 에 기록
+    # FD 결과로 박스 친 사진을 저장하고, 사진 경로를 lecture.photo_path 에 기록.
+    # 미등록 인원(미매칭 얼굴) 크롭은 촬영 시작 사진(출석으로 인정된 시작 사진) 한 장에서만 저장한다.
     matched_by_face = {m.face_index: m.student_id for m in matches}
     saved = storage.save_lecture_shot(
         settings,
@@ -161,6 +162,8 @@ def process_photo(
         boxes=[box for box, _ in faces],
         matched=[i in matched_by_face for i in range(len(faces))],
         labels=[matched_by_face.get(i) for i in range(len(faces))],
+        now=now,  # 파일 이름의 촬영 시각 = 사진을 받은 시각 (얼굴 처리 시간 제외)
+        save_unmatched=start_shot and status == STATUS_PRESENT,
     )
     usaint.set_lecture_photo_path(db, lecture.lecture_id, saved.photo_path)
 
@@ -181,7 +184,7 @@ def process_photo(
     return PhotoResult(
         face_count=len(faces),
         matched_count=len(matches),
-        unmatched_count=len(saved.unmatched_paths),
+        unmatched_count=len(faces) - len(matches),
         photo_path=saved.photo_path,
         status=status,
         summary=summary,
