@@ -94,7 +94,6 @@ Commit Message 예시:
 - `.env`
 - API key
 - access token
-- Supabase 서비스 키
 - 개인정보 포함 데이터
 
 ## 문서 규칙
@@ -103,7 +102,7 @@ Commit Message 예시:
 ## 빠른 참조
 |작업명|명령어|
 |---|---|
-|레포지토리 생성|`git clone <repo-URL>`|
+|레포지토리 복제|`git clone <repo-URL>`|
 |최근 작업 불러오기|`git pull origin main`|
 |branch 생성 및 이동|`git checkout -b <type>/<short-description>`|
 |작업 단위 깃허브에 업로드|`git push -u origin <branch-name>`|

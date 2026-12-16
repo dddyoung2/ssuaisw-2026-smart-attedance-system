@@ -90,8 +90,8 @@ def _make_retinaface() -> FaceEngine:
 register_engine("retinaface", _make_retinaface)
 ```
 
-- 검출기 자리에 `None`을 넘기면 `fd_pipeline.get_detector()`의 RetinaFace를 씁니다. 처음 사진을 처리할 때 **한 번만** 불러옵니다. 등록 코드에서 `RetinaFaceDetector()`를 따로 만들지 마세요(모델이 두 번 올라갑니다).
-- AdaFace도 같은 방식으로, 처음 임베딩할 때 `embedder.get_recognizer()`가 **한 번만** 불러옵니다. 그래서 가중치가 없어도 서버는 켜지고, 사진을 처리할 때 오류가 납니다.
+- 검출기 자리에 `None`을 넘기면 `fd_pipeline.get_detector()`의 RetinaFace를 씁니다. 서버가 켜진 뒤 백그라운드에서(`factory.py`의 warmup) **한 번만** 불러옵니다. 등록 코드에서 `RetinaFaceDetector()`를 따로 만들지 마세요(모델이 두 번 올라갑니다).
+- AdaFace도 같은 때에 `embedder.get_recognizer()`가 **한 번만** 불러옵니다. 가중치가 없으면 서버는 켜지지만 "얼굴 엔진 미리 불러오기 실패" 로그가 남고, 사진을 처리할 때 오류가 납니다.
 - `retinaface` 엔진은 가중치 파일 2개가 있어야 동작합니다. 받는 방법은 루트 README의 "가중치 다운로드"를 따릅니다.
   - `src/backend/engines/retinaface/weight/Resnet50_Final.pth`
   - `src/backend/engines/adaface/weight/adaface_weight.pt`
@@ -101,18 +101,17 @@ register_engine("retinaface", _make_retinaface)
 | 항목 | 값 |
 |---|---|
 | 모델 | AdaFace IR101, WebFace12M 사전학습 가중치를 CelebAMask-HQ로 파인튜닝 (`adaface_weight.pt`) |
-| 가중치 형식 | PyTorch checkpoint. `model_state_dict`만 꺼내 씀 (`torch.load(weights_only=True)`) |
+| 가중치 형식 | PyTorch checkpoint. `model_state_dict`만 읽음 (`torch.load(weights_only=True)`, pickle 안 코드는 실행하지 않음) |
 | 입력 | 정렬 얼굴 RGB 크롭 **전체를 Bicubic으로 112×112** (`to_input`, 정사각형이 아니면 가로·세로를 각각 맞춤) |
 | 출석 사진 얼굴 | 한 사진의 얼굴들을 32개씩 묶어 한 번에 임베딩 (`embed_batch`) |
 | 학생 증명사진 | **여러 크기 평균** (`embed_anchor`): 크롭 원본 1장 + 16·24·32·48·64·96·128·256·512 중 크롭의 min(가로, 세로) 이하 크기로 AREA 축소한 뷰 → 각각 Bicubic 112 → 임베딩 평균 → L2 정규화 |
 | 색 순서 | **RGB 그대로** (BGR 변환 없음) |
 | 정규화 | `pixel / 127.5 - 1` (로더 `encode_rgb` 안에서 함) |
 | 출력 | 512차원, L2 정규화 (모델 출력 길이가 1이 아니면 오류) |
-| 가중치 읽기 | checkpoint의 `model_state_dict`만 읽음 (`weights_only=True`, pickle 안 코드는 실행하지 않음) |
 
-- 전처리는 FR 쪽 실사용 코드(FR_draft `fr_draft/attendance.py`의 `model_input`, `anchor_views`)와 같습니다. FR이 임계값 0.109를 정할 때 쓴 전처리와 맞추기 위함입니다.
+- 전처리를 바꾸면 유사도 분포가 달라지므로 학생 임베딩을 다시 계산하고(7번) 임계값도 다시 확인해야 합니다(8번).
 - 크롭은 ArcFace 5점 정렬이 아니라 CelebA-HQ 방식(머리카락까지 들어가는 넉넉한 크롭, FR 요청)을 그대로 112로 맞춥니다.
-- CPU에서 얼굴 1개당 약 0.1초, 가중치 첫 로드는 수 초 걸립니다. 학생 1명 등록은 뷰 수(최대 10개)만큼 임베딩합니다. PyTorch CPU 스레드 수는 고정하지 않고 기본값(실제 코어 수)을 씁니다. 가중치는 서버가 켜진 뒤 백그라운드에서 미리 불러옵니다(`factory.py`의 warmup).
+- CPU에서 얼굴 1개당 약 0.1초, 가중치 첫 로드는 수 초 걸립니다. 학생 1명 등록은 뷰 수(최대 10개)만큼 임베딩합니다. PyTorch CPU 스레드 수는 고정하지 않고 기본값(실제 코어 수)을 씁니다.
 
 ### 다른 인식 모델로 바꿀 때
 
@@ -143,7 +142,7 @@ python -m backend.scripts.compute_embeddings             # 실제 저장
 
 - 매칭 조건은 `코사인 유사도 > THRESHOLD`입니다.
 - 한 사진 안에서 얼굴 하나는 수강생 한 명에게만, 수강생 한 명은 얼굴 하나에만 배정됩니다. 유사도가 높은 쌍부터 배정합니다.
-- 지금 기본값 `0.109`는 AdaFace 파인튜닝 가중치의 학습 설정값입니다(VGGFace2 기준 공개 참고값과 같음). 실제 강의실 사진과 증명사진으로 같은 사람/다른 사람 유사도 분포를 확인해야 합니다.
+- 지금 기본값 `0.109`는 AdaFace 파인튜닝 가중치의 학습 설정값입니다(VGGFace2 기준 공개 참고값과 같음).
 
 ## 9. 더미 엔진 (테스트·CI용, 유지)
 
@@ -159,7 +158,7 @@ DummyEmbedder는 흑백 변환 → 16×8 축소 → 평균 제거 → L2 정규�
 ## 10. 확인 방법
 
 ```powershell
-python -m pytest tests/test_face_engine.py tests/test_align.py tests/test_detector.py tests/test_embedder.py    # 저장소 루트에서
+python -m pytest tests/test_face_engine.py tests/test_align.py tests/test_detector.py tests/test_embedder.py tests/test_preview.py    # 저장소 루트에서
 ```
 
 | 테스트 | 확인하는 것 |
