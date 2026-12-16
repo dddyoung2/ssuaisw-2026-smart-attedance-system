@@ -117,7 +117,7 @@ class UnmatchedFaceOut(BaseModel):
 class UnmatchedShotOut(BaseModel):
     """사진 한 장에서 나온 미매칭 얼굴들."""
 
-    taken_at: dt.datetime  # 서버가 사진을 처리한 시각 (서버 로컬 시간)
+    taken_at: dt.datetime  # 서버가 사진을 받은 시각 (서버 로컬 시간)
     faces: list[UnmatchedFaceOut]
 
 

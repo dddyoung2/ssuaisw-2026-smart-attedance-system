@@ -1,7 +1,8 @@
 """usaint DB 모델 (SQLAlchemy 2.0).
 
 usaint(숭실대 학사 포털) DB 에 이미 있는 학생·과목·강의실·회차·수강 정보를 흉내 낸다.
-우리 시스템은 이 DB 를 읽고, 출석 결과(attendance)만 쓴다.
+우리 시스템은 이 DB 를 읽고, 출결 결과(attendance), 회차의 촬영 기록(lecture 의 started_at·
+late_minutes·photo_path), 학생 임베딩(student.embedding)을 쓴다.
 
     room ─1:N─ lecture ─1:N─ attendance ─N:1─ student
                   │                              │
@@ -81,7 +82,7 @@ class Enrollment(Base):
 
 
 class Lecture(Base):
-    """수업 회차. 시간 컬럼이 없어서 같은 강의실·같은 날에 여러 회차가 있을 수 있다."""
+    """수업 회차. 수업 시작 시간 컬럼이 없어서 같은 강의실·같은 날에 여러 회차가 있을 수 있다."""
 
     __tablename__ = "lecture"
 

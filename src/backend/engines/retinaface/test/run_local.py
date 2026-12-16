@@ -14,7 +14,7 @@ IN_DIR = TEST_DIR / "input-img"
 OUT_DIR = TEST_DIR / "output-img"
 EXTS = {".jpg", ".jpeg", ".png"}
 
-from PIL import Image          # import 부분에 추가
+from PIL import Image
 
 
 def save_rgb(path, img):
