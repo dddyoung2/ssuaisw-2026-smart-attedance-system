@@ -2,6 +2,7 @@
 
 실제 usaint(학사 포털)에는 학생·과목·강의실·회차·수강 정보가 이미 있다는 가정이다.
 이 스크립트는 그 DB 를 흉내 내기 위해 실행할 때마다 usaint.db 를 새로 만든다(기존 데이터 삭제).
+회차 번호도 다시 매기므로 예전 회차의 수업 사진(photos/lectures/)도 함께 지운다.
 여러 번 실행해도 데이터가 중복으로 쌓이지 않는다.
 
     (저장소의 src 폴더에서, venv 활성화 후:  cd src)
@@ -38,6 +39,7 @@ from ..config import Settings, get_settings
 from ..database import Base, make_engine, make_session_factory
 from ..face_engine import create_face_engine
 from ..models import Course, Enrollment, Lecture, Room, Student
+from ..services import storage
 from .compute_embeddings import compute_all
 
 SEMESTER_START = dt.date(2026, 9, 1)  # 이 날짜가 있는 주가 1주차
@@ -142,6 +144,16 @@ def _reset_png_dir(path) -> None:
         f.unlink()
 
 
+def _delete_lecture_photos(settings: Settings) -> None:
+    """모든 회차의 수업 사진·미매칭 얼굴 크롭을 지운다(예전 사진이 같은 번호의 새 회차에 보이지 않도록)."""
+    root = settings.data_dir / storage.LECTURE_PHOTO_ROOT
+    if not root.is_dir():
+        return
+    for folder in list(root.iterdir()):
+        if folder.is_dir() and folder.name.isdecimal():
+            storage.delete_lecture_shots(settings, int(folder.name))
+
+
 def seed(settings: Settings, today: dt.date | None = None, *, with_embeddings: bool = True) -> dict:
     """usaint.db 를 새로 만들고 예시 데이터를 넣는다. 오늘 회차 정보를 돌려준다."""
     today = today or dt.date.today()
@@ -193,6 +205,7 @@ def seed(settings: Settings, today: dt.date | None = None, *, with_embeddings: b
             if with_embeddings:
                 report = compute_all(db, settings, create_face_engine(settings.face_engine))
             db.commit()
+            _delete_lecture_photos(settings)  # DB 를 먼저 확정한 뒤
 
             todays = [
                 (l.lecture_id, l.course_code, l.week, l.session_no)

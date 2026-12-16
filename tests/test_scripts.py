@@ -13,6 +13,7 @@ from backend.factory import create_app
 from backend.models import Course, Enrollment, Lecture, Room, Student
 from backend.scripts.compute_embeddings import compute_all
 from backend.scripts.seed_usaint import seed
+from backend.services import storage
 
 from .conftest import make_settings
 
@@ -115,6 +116,22 @@ def test_seed_is_repeatable(tmp_path):
     seed(settings, today=TODAY, with_embeddings=False)
     assert _counts(settings) == (4, 3, 8, 13, 62)  # 중복으로 쌓이지 않음
     assert not stale.exists()  # 이전 seed 의 사진도 정리
+
+
+def test_seed_removes_old_lecture_photos(tmp_path):
+    """회차 번호가 1부터 다시 매겨지므로, 예전 수업 사진이 새 회차에 보이면 안 된다."""
+    settings = make_settings(tmp_path)
+    seed(settings, today=TODAY, with_embeddings=False)
+    image = np.zeros((100, 100, 3), np.uint8)
+    for lecture_id in (1, 62):
+        storage.save_lecture_shot(settings, lecture_id, image, boxes=[(10, 10, 20, 20)], matched=[False])
+        assert storage.list_shots(settings, lecture_id) and storage.list_unmatched(settings, lecture_id)
+
+    seed(settings, today=TODAY, with_embeddings=False)
+    for lecture_id in (1, 62):
+        assert storage.list_shots(settings, lecture_id) == []
+        assert storage.list_unmatched(settings, lecture_id) == []
+    assert len(list(settings.student_photo_dir.glob("*.png"))) == 8  # 증명사진은 그대로
 
 
 def test_seed_keeps_existing_student_photos(tmp_path):
