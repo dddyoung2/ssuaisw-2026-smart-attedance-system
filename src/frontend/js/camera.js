@@ -34,7 +34,7 @@ const VIDEO_CONSTRAINTS = {
 };
 
 // 실시간 얼굴 탐지 미리보기.
-// 원본 해상도 검출은 CPU 에서 한 장에 약 20초라, 긴 변 960px 로 줄인 프레임으로 검출만 한다(약 0.5~1초).
+// 원본 해상도 검출은 CPU 에서 한 장에 약 9초(12MP)라, 긴 변 960px 로 줄인 프레임으로 검출만 한다(약 0.5~0.6초).
 // 줄인 화면이라 작은(먼) 얼굴은 박스가 안 나올 수 있다. 출석 판정은 capture() 가 원본 해상도로 따로 한다.
 const PREVIEW_MAX_SIDE = 960;      // 서버 services/preview.py 와 같은 값
 const PREVIEW_JPEG_QUALITY = 0.7;
@@ -216,7 +216,7 @@ async function capture(startShot = false) {
   if (startShot) form.append('start_shot', 'true');
 
   updateInfo('확인 중…');
-  // 출석 사진을 처리하는 동안(CPU 약 20초)은 미리보기를 멈춰 서버 CPU 를 출석 판정에 쓴다
+  // 출석 사진을 처리하는 동안(12MP 기준 CPU 약 12초)은 미리보기를 멈춰 서버 CPU 를 출석 판정에 쓴다
   uploading = true;
   updateButtons();
   previewGen++;

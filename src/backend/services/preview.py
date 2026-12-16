@@ -12,7 +12,7 @@ import numpy as np
 from ..face_engine import BBox, FaceEngine
 
 #: 미리보기 검출 해상도(긴 변, px). 화면(camera.js)도 이 크기로 줄여 보낸다.
-#: CPU 기준 960px 한 장 약 0.75~1초 (원본 12MP 는 약 19초).
+#: CPU 기준 960px 한 장 검출 약 0.5~0.6초 (원본 12MP 는 약 9초).
 PREVIEW_MAX_SIDE = 960
 
 

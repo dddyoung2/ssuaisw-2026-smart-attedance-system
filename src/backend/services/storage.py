@@ -80,7 +80,7 @@ def load_image(settings: Settings, rel_path: str) -> np.ndarray:
 LECTURE_PHOTO_ROOT = "photos/lectures"  # data_dir 기준
 UNMATCHED_DIRNAME = "unmatched"
 
-_STAMP_FMT = "%Y%m%d-%H%M%S-%f"  # 파일 이름 = 촬영(처리) 시각, 정렬하면 시간 순
+_STAMP_FMT = "%Y%m%d-%H%M%S-%f"  # 파일 이름 = 서버가 사진을 받은 시각, 정렬하면 시간 순
 _UNMATCHED_RE = re.compile(r"([0-9]{8}-[0-9]{6}-[0-9]{6})_([0-9]{2,})\.jpg")  # fullmatch 로 검사
 _SHOT_RE = re.compile(r"([0-9]{8}-[0-9]{6}-[0-9]{6})\.jpg")  # 박스 친 수업 사진. fullmatch 로 검사
 

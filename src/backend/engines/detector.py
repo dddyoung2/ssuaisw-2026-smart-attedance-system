@@ -7,7 +7,7 @@ from .retinaface.model import RetinaFace, cfg_re50
 from .retinaface.prior_box import PriorBox
 
 WEIGHT_PATH = Path(__file__).resolve().parent / "retinaface" / "weight" / "Resnet50_Final.pth"
-CONF_THRES = 0.90          # 운영 임계값 (결과보고서 3.3, WIDER)
+CONF_THRES = 0.90          # 얼굴로 볼 최소 신뢰도 (탐지 모델 비교 실험에서 WIDER FACE 로 정한 값)
 NMS_THRES = 0.4
 TOP_K = 5000
 KEEP_TOP_K = 750

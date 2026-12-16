@@ -1,7 +1,7 @@
 """인식(AdaFace 임베더) 테스트.
 - 입력 변환·연결 규격: 가짜 인식기로 어디서나 실행(CI 포함)
 - 실제 AdaFace 테스트: 가중치가 있을 때만 실행, 없으면 건너뜀
-전처리 규칙은 FR 쪽 FR_draft 실사용 코드(fr_draft/attendance.py)와 같다."""
+전처리 규칙은 docs/face_engine_guide.md 6번 참고."""
 import cv2
 import numpy as np
 import pytest
@@ -34,7 +34,7 @@ class OneHotRecognizer(FakeRecognizer):
         return np.eye(512, dtype=np.float32)[: len(images)]
 
 
-# ---------- 입력 변환 (FR_draft model_input 과 같음) ----------
+# ---------- 입력 변환 ----------
 @pytest.mark.parametrize("shape", [(50, 50), (112, 112), (300, 300), (30, 80)])
 def test_to_input_is_bicubic_resize_of_whole_crop(shape):
     rng = np.random.default_rng(0)
@@ -54,7 +54,7 @@ def test_to_input_keeps_whole_crop(side):
     assert tuple(x[10, 10]) == (255, 0, 0) and tuple(x[100, 100]) == (0, 0, 0)
 
 
-# ---------- 등록용 여러 크기 뷰 (FR_draft anchor_views 와 같음) ----------
+# ---------- 등록용 여러 크기 뷰 ----------
 @pytest.mark.parametrize(
     "shape, labels",
     [
