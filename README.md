@@ -8,6 +8,7 @@
 
 - **목적:** 공개된 얼굴 탐지·인식 오픈소스의 정확도를 개선해, 실제 수업에서 쓸 수 있는 출결 시스템을 개발하는 것
 - **핵심 기능 요약:** 강의실 사진에서 얼굴 탐지 → 수강생 등록 사진과 대조 → 출석·지각·결석 기록
+- **프로젝트 매뉴얼:** [docs/Team8_Project-Manual.pdf](docs/Team8_Project-Manual.pdf) (화면 설명, 설치·사용법)
 
 ---
 
@@ -65,10 +66,11 @@
 
 ## 프로젝트 구조
 ```
-ssuaisw-2026-smart-attedance-system/
+ssuaisw-2026-smart-attendance-system/
 │  .env.example                       # 환경 변수 예시 (.env로 복사해 사용)
 │  .gitignore
 │  CONTRIBUTING.md                    # 규칙 문서
+│  LICENSE                            # 라이선스 (MIT)
 │  main.py                            # 서버 실행 (python main.py)
 │  pytest.ini                         # 테스트 설정
 │  README.md                          # 프로젝트 소개 문서
@@ -79,6 +81,7 @@ ssuaisw-2026-smart-attedance-system/
 │        test.yml                     # 자동 테스트 (PR마다 pytest)
 ├─docs                                # 프로젝트 관련 문서 파일
 │  │  face_engine_guide.md            # 얼굴 모델 연결 가이드
+│  │  Team8_Project-Manual.pdf        # 프로젝트 매뉴얼
 │  └─images                           # README 그림 (아키텍처, ERD)
 ├─src
 │  ├─frontend                         # 출결 화면: 과목 목록 → 과목 홈 → 출결 방식 → 카메라 → 출결 현황
@@ -101,13 +104,14 @@ ssuaisw-2026-smart-attedance-system/
 
 ## 설치 방법 (Installation)
 
-Windows PowerShell 기준입니다.
+Windows 명령 프롬프트(cmd) 기준입니다.
 
 ### 1. 실행 환경
 
 | 항목 | 내용 |
 |---|---|
 | 운영체제 | Windows 11 |
+| 터미널 | 명령 프롬프트 (cmd) |
 | Python | 3.11 권장 |
 | Git | 최신 버전 |
 | 브라우저 | Chrome |
@@ -116,24 +120,22 @@ Windows PowerShell 기준입니다.
 
 ### 2. 저장소 클론
 
-```powershell
-git clone https://github.com/dddyoung2/ssuaisw-2026-smart-attedance-system.git
-cd ssuaisw-2026-smart-attedance-system
+```cmd
+git clone https://github.com/dddyoung2/ssuaisw-2026-smart-attendance-system.git
+cd ssuaisw-2026-smart-attendance-system
 ```
+
+`C:\dev`처럼 경로가 짧은 폴더에서 클론합니다. 프로젝트 폴더의 전체 경로가 약 115자를 넘으면 Windows 경로 길이 제한 때문에 다음 단계의 패키지 설치(PyTorch)가 중간에 실패합니다.
 
 ### 3. 가상환경 및 패키지 설치
 
-```powershell
+```cmd
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-활성화되면 경로 앞에 `(.venv)`가 표시됩니다. 스크립트를 실행할 수 없다는 오류가 나오면 아래 명령을 입력하고 활성화부터 다시 실행합니다.
-
-```powershell
-Set-ExecutionPolicy -Scope Process RemoteSigned
-```
+활성화되면 경로 앞에 `(.venv)`가 표시됩니다. 설치가 끝나면 마지막 줄에 `Successfully installed`가 나오는지 확인합니다. `ERROR`가 나오면 설치가 덜 된 것입니다.
 
 ### 4. 가중치 다운로드
 
@@ -141,21 +143,21 @@ Releases에서 가중치 2개를 받아 아래 경로에 둡니다. (git에는 �
 
 | 모델 | Release | 파일 (크기) | 둘 경로 |
 |---|---|---|---|
-| 얼굴 탐지 (RetinaFace) | [det-v1.0.0](https://github.com/dddyoung2/ssuaisw-2026-smart-attedance-system/releases/tag/det-v1.0.0) | `Resnet50_Final.pth` (약 104MB) | `src/backend/engines/retinaface/weight/Resnet50_Final.pth` |
-| 얼굴 인식 (AdaFace) | [AdaFace_weights_v1.0.0](https://github.com/dddyoung2/ssuaisw-2026-smart-attedance-system/releases/tag/AdaFace_weights_v1.0.0) | `adaface_weight_fined.pt` (약 249MB) | `src/backend/engines/adaface/weight/adaface_weight.pt` (**이름을 바꿔 저장**) |
+| 얼굴 탐지 (RetinaFace) | [det-v1.0.0](https://github.com/dddyoung2/ssuaisw-2026-smart-attendance-system/releases/tag/det-v1.0.0) | `Resnet50_Final.pth` (약 104MB) | `src/backend/engines/retinaface/weight/Resnet50_Final.pth` |
+| 얼굴 인식 (AdaFace) | [AdaFace_weights_v1.0.0](https://github.com/dddyoung2/ssuaisw-2026-smart-attendance-system/releases/tag/AdaFace_weights_v1.0.0) | `adaface_weight_fined.pt` (약 249MB) | `src/backend/engines/adaface/weight/adaface_weight.pt` (**이름을 바꿔 저장**) |
 
 GitHub CLI로 받을 때 (저장소 루트에서):
 
-```powershell
+```cmd
 gh release download det-v1.0.0 -p Resnet50_Final.pth -D src/backend/engines/retinaface/weight
 gh release download AdaFace_weights_v1.0.0 -p adaface_weight_fined.pt -O src/backend/engines/adaface/weight/adaface_weight.pt
 ```
 
 ### 5. 예시 데이터 넣기
 
-실제 학사 시스템 대신 쓰는 예시 DB(`usaint.db`)를 만듭니다. **다시 실행하면 출결 기록이 모두 삭제됩니다.**
+실제 학사 시스템 대신 쓰는 예시 DB(`usaint.db`)를 만듭니다. **다시 실행하면 출결 기록과 수업 사진이 모두 삭제됩니다.**
 
-```powershell
+```cmd
 cd src
 python -m backend.scripts.seed_usaint
 cd ..
@@ -189,7 +191,7 @@ cd ..
 2. `src/backend/data/photos/students/`에 넣고 같은 이름의 파일을 덮어씁니다.
 3. 얼굴 특징(임베딩)을 계산합니다.
 
-   ```powershell
+   ```cmd
    cd src
    python -m backend.scripts.compute_embeddings
    cd ..
@@ -203,7 +205,7 @@ cd ..
 
 ### 1. 서버 실행
 
-```powershell
+```cmd
 .\.venv\Scripts\activate
 python main.py
 ```
@@ -231,6 +233,7 @@ python main.py
 | 결석 | 지각 인정 시간이 끝날 때까지 인식되지 않은 학생 |
 
 - 한 회차는 한 번만 촬영을 시작할 수 있습니다. 다시 촬영하려면 [출결 초기화]를 누릅니다. 그 회차의 출결과 사진이 모두 지워집니다.
+- 출결 방식 선택의 [수동 출결], [큐알], [코드]는 아직 만들지 않은 기능이라 누르면 "준비 중이에요" 안내만 나옵니다.
 
 ### 3. 문제 해결
 
@@ -238,11 +241,13 @@ python main.py
 |---|---|
 | "카메라를 연결할 수 없어요" | 브라우저의 카메라 권한을 허용하고, 카메라를 쓰는 다른 프로그램을 종료한 뒤 새로고침 |
 | "백엔드 서버에 연결할 수 없어요" | 서버가 실행 중인지 확인하고 `python main.py`를 다시 실행 |
-| "얼굴 탐지 실패" 또는 "얼굴 엔진 미리 불러오기 실패" | 가중치 파일의 이름과 위치 확인 (설치 방법 4) |
+| "얼굴 탐지 실패" | 먼저 서버가 실행 중인지 확인. 실행 중이면 가중치 파일의 이름과 위치 확인 (설치 방법 4) |
+| "얼굴 엔진 미리 불러오기 실패" | 가중치 파일의 이름과 위치 확인 (설치 방법 4) |
+| `No module named ...` (예: `pydantic`) | 패키지 설치가 중간에 실패한 것. 경로가 짧은 폴더에 다시 클론한 뒤 설치 (설치 방법 2, 3) |
 | "등록된 과목이 없어요" | 예시 데이터 넣기 (설치 방법 5) |
 | 학생이 계속 결석으로 나옴 | 증명사진 등록 여부와 그 과목의 수강생인지 확인 (설치 방법 6) |
 | [촬영 시작]이 눌리지 않음 | 이미 촬영한 회차이므로 [출결 초기화]를 먼저 누름 |
-| "오늘" 회차가 없음 | 예시 데이터를 다시 넣기 (설치 방법 5, 기존 출결 기록은 모두 삭제됨) |
+| "오늘" 회차가 없음 | 예시 데이터를 다시 넣기 (설치 방법 5, 기존 출결 기록과 수업 사진은 모두 삭제됨) |
 
 가중치 없이 API 흐름만 확인하려면 `.env`에 `FACE_ENGINE=dummy`를 지정하고 예시 데이터를 다시 넣습니다. 자세한 내용과 API 설명은 [src/backend/README.md](src/backend/README.md)를 참고하세요.
 
@@ -250,7 +255,7 @@ python main.py
 
 ## 테스트
 
-```powershell
+```cmd
 python -m pytest
 ```
 - main으로 가는 PR, main merge 마다 GitHub Actions가 Ubuntu 및 Windows 환경에서 pytest에 정의된 테스트를 자동 실행
@@ -262,7 +267,7 @@ python -m pytest
 
 `.env`가 없으면 아래 기본값으로 동작합니다. 값을 바꿀 때만 `.env.example`을 `.env`로 복사해 수정합니다.
 
-```powershell
+```cmd
 copy .env.example .env
 ```
 
@@ -304,3 +309,21 @@ LOG_LEVEL=INFO
 - AdaFace 모델 코드: [mk-minchul/AdaFace](https://github.com/mk-minchul/AdaFace) (MIT, commit `c60eaa7`의 `net.py` 그대로)
 - AdaFace 가중치: [minchul/cvlface_adaface_ir101_webface12m](https://huggingface.co/minchul/cvlface_adaface_ir101_webface12m) (revision `54f602a`, WebFace12M 사전학습)을 CelebAMask-HQ로 파인튜닝한 가중치. 사용 시 AdaFace 논문(Kim et al., CVPR 2022) 인용과 학습 데이터(WebFace12M, CelebAMask-HQ) 라이선스를 따라야 함 (CelebAMask-HQ는 비상업적 연구용)
 - 얼굴 정렬 규칙: CelebA-HQ 생성 방식 (Karras et al., Progressive Growing of GANs, 2018)
+
+**데이터셋**
+- WACV19 강의실 사진: D. Mery et al., "Student Attendance System in Crowded Classrooms Using a Smartphone Camera", WACV 2019 ([mackenney/attendance-system-wacv19](https://github.com/mackenney/attendance-system-wacv19)). 성능 평가에 사용 (저장소에는 포함하지 않음)
+- CelebAMask-HQ: C.-H. Lee et al., "MaskGAN: Towards Diverse and Interactive Facial Image Manipulation", CVPR 2020 ([switchablenorms/CelebAMask-HQ](https://github.com/switchablenorms/CelebAMask-HQ)). AdaFace 파인튜닝에 사용
+- WIDER FACE: S. Yang et al., "WIDER FACE: A Face Detection Benchmark", CVPR 2016 ([arXiv:1511.06523](https://arxiv.org/abs/1511.06523)). 탐지 모델 비교 실험에 사용
+- MAFA: S. Ge et al., "Detecting Masked Faces in the Wild with LLE-CNNs", CVPR 2017 ([논문](https://openaccess.thecvf.com/content_cvpr_2017/html/Ge_Detecting_Masked_Faces_CVPR_2017_paper.html)). 탐지 모델 비교 실험에 사용
+
+**비교한 기존 오픈소스**
+- [Mujeeb4/attendance-system](https://github.com/Mujeeb4/attendance-system): 단체 사진 기반 출결 시스템
+- [PragatheeshP/Facial_recognition_Attendance_System-with-SCRFD-MobileFaceNet-MiniFASNet](https://github.com/PragatheeshP/Facial_recognition_Attendance_System-with-SCRFD-MobileFaceNet-MiniFASNet): 주기 촬영 기반 출결 시스템
+
+---
+
+## 라이선스
+
+이 저장소의 코드는 [MIT License](LICENSE)를 따릅니다. 단, 아래는 각 원저작자의 라이선스를 따릅니다.
+- `src/backend/engines/retinaface/`, `src/backend/engines/adaface/`의 모델 코드: 각 폴더의 `LICENSE.MIT`
+- AdaFace 가중치(Releases): 위 출처의 학습 데이터 라이선스 (CelebAMask-HQ는 비상업적 연구용)
