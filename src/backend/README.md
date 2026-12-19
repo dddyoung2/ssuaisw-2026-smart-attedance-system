@@ -4,28 +4,32 @@
 학생·과목·강의실·회차·수강 정보는 **usaint**(숭실대 학사 포털) DB에 이미 있다고 가정합니다. 데모에서는 SQLite 파일 `usaint.db`로 이 DB를 흉내 냅니다.
 우리 시스템은 이 DB를 **읽고**, 출결 결과(`attendance`), 회차의 촬영 기록(`lecture`의 `started_at`·`late_minutes`·`photo_path`), 학생 임베딩(`student.embedding`)을 **씁니다**.
 
-## 실행 순서 (Windows PowerShell, 저장소 루트에서)
+## 실행 순서 (Windows 명령 프롬프트(cmd), 저장소 루트에서)
 
-```powershell
-# 1) 설치 (처음 한 번)
+1) 설치 (처음 한 번). `copy` 줄은 선택이며, `.env`가 없으면 기본값을 씁니다.
+
+```cmd
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\activate
 pip install -r requirements.txt
-copy .env.example .env            # 선택. 없으면 기본값 사용
+copy .env.example .env
+```
 
-# 2) 예시 데이터 넣기 (usaint.db 를 새로 만듦, 기존 데이터 삭제)
-#    회차 중 "오늘" 회차는 실행한 날짜 기준으로 만들어지므로 데모 당일에 다시 실행하세요.
+2) 예시 데이터 넣기. `usaint.db`를 새로 만들고 기존 출결 기록과 수업 사진을 지웁니다. "오늘" 회차는 실행한 날짜 기준으로 만들어지므로 데모 당일에 다시 실행하세요.
+
+```cmd
 cd src
 python -m backend.scripts.seed_usaint
 cd ..
-
-# 3) 서버 실행
-python main.py                     # 개발 중에는 python main.py --reload
-
-# 4) 화면 확인: http://127.0.0.1:8000/app/
-#    과목 목록 → [과목 홈 바로가기] → 오늘 회차(분홍색) [출결 확인]
-#    → [전자 출결] → [카메라] → 지각 인정 시간 선택 → [촬영 시작] → [출결 현황 보기]
 ```
+
+3) 서버 실행. 개발 중에는 `python main.py --reload`를 씁니다.
+
+```cmd
+python main.py
+```
+
+4) 화면 확인: http://127.0.0.1:8000/app/ 에서 과목 목록 → [과목 홈 바로가기] → 오늘 회차(분홍색) [출결 확인] → [전자 출결] → [카메라] → 지각 인정 시간 선택 → [촬영 시작] → [출결 현황 보기]
 
 | 주소 | 내용 |
 |---|---|
@@ -33,15 +37,17 @@ python main.py                     # 개발 중에는 python main.py --reload
 | http://127.0.0.1:8000/docs | API 문서 (Swagger UI) |
 | http://127.0.0.1:8000/health | 서버 상태와 현재 얼굴 엔진 |
 
-```powershell
-python -m pytest                   # 테스트 (저장소 루트에서)
+테스트 (저장소 루트에서):
+
+```cmd
+python -m pytest
 ```
 
 Python 3.11을 권장합니다. 자동 테스트(GitHub Actions)도 Python 3.11에서 실행합니다.
 
 ### seed가 만드는 예시 데이터 (`DATA_DIR`, 기본 `src/backend/data/`, git 제외)
 
-여러 번 실행해도 중복으로 쌓이지 않습니다(DB와 `demo/` 사진은 지우고 다시 만듦). 증명사진은 **없는 학생만** 합성 패턴으로 만들고, 이미 있는 사진은 그대로 둡니다.
+여러 번 실행해도 중복으로 쌓이지 않습니다(DB와 `demo/` 사진은 지우고 다시 만들고, 회차 번호가 다시 매겨지므로 예전 수업 사진 `photos/lectures/`도 지움). 증명사진은 **없는 학생만** 합성 패턴으로 만들고, 이미 있는 사진은 그대로 둡니다.
 
 | 항목 | 내용 |
 |---|---|

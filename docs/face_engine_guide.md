@@ -128,12 +128,12 @@ register_engine("retinaface", _make_retinaface)
 - 차원이 **다르면** 서버가 그 학생들을 비교에서 빼고 경고 로그(개수만)를 남깁니다. 그래서 아무도 매칭되지 않습니다.
 - 차원이 **같으면** 경고 없이 엉뚱한 결과가 나옵니다. 더 위험한 경우입니다.
 
-엔진을 바꾼 뒤에는 서버를 끄고 반드시 실행하세요.
+엔진을 바꾼 뒤에는 서버를 끄고 반드시 실행하세요. `--dry-run`은 결과만 확인하고, 두 번째 줄이 실제로 저장합니다.
 
-```powershell
+```cmd
 cd src
-python -m backend.scripts.compute_embeddings --dry-run   # 결과만 확인
-python -m backend.scripts.compute_embeddings             # 실제 저장
+python -m backend.scripts.compute_embeddings --dry-run
+python -m backend.scripts.compute_embeddings
 ```
 
 증명사진에서 얼굴이 정확히 1개가 아니면 그 학생의 임베딩을 NULL로 바꾸고 목록을 출력합니다(매칭에서 제외되므로 증명사진을 확인해야 함).
@@ -157,8 +157,10 @@ DummyEmbedder는 흑백 변환 → 16×8 축소 → 평균 제거 → L2 정규�
 
 ## 10. 확인 방법
 
-```powershell
-python -m pytest tests/test_face_engine.py tests/test_align.py tests/test_detector.py tests/test_embedder.py tests/test_preview.py    # 저장소 루트에서
+저장소 루트에서:
+
+```cmd
+python -m pytest tests/test_face_engine.py tests/test_align.py tests/test_detector.py tests/test_embedder.py tests/test_preview.py
 ```
 
 | 테스트 | 확인하는 것 |
